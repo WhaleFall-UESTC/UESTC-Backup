@@ -108,7 +108,7 @@ function cancelRunning() {
         </div>
       </div>
 
-      <TaskTable v-if="shown.length && homeView === 'details" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
       <div v-else-if="shown.length" class="tasks">
         <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
       </div>
