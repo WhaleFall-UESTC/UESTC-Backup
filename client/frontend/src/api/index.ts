@@ -49,6 +49,12 @@ export async function startBackup(name: string, password: string): Promise<strin
   return r.job_id ?? ''
 }
 
+export async function startVerify(archive: string, password: string): Promise<string> {
+  const r = await app.StartVerify(archive, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
 export async function cancelJob(id: string): Promise<void> {
   const r = await app.CancelJob(id)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
@@ -61,6 +67,11 @@ export async function addTask(task: Task): Promise<void> {
 
 export async function saveTask(name: string, task: Task): Promise<void> {
   const r = await app.SaveTask(name, task)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
+export async function deleteTask(name: string): Promise<void> {
+  const r = await app.DeleteTask(name)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
