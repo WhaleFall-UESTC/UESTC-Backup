@@ -30,6 +30,7 @@ func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progres
 		archive: spec.archive,
 		state:   StateRunning,
 		cancel:  cancel,
+		done:    make(chan struct{}),
 	}
 	jobs[j.id] = j
 	go runJob(ctx, j, exec)
