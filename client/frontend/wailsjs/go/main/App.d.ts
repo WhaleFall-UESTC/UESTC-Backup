@@ -12,6 +12,8 @@ export function DeleteTask(arg1:string):Promise<main.Reply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
 
+export function ListHistory():Promise<main.HistoryReply>;
+
 export function ListTasks():Promise<main.TasksReply>;
 
 export function PickArchive(arg1:string):Promise<string>;

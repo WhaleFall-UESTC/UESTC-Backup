@@ -19,6 +19,7 @@ export type Task = tasks.Task
 export type Snapshot = manager.Snapshot
 export type JobResult = manager.Result
 export type SkipInfo = manager.SkipInfo
+export type RunRecord = manager.RunRecord
 
 // 绑定层把错误折进返回值的 code 里，非 0 就是失败；Promise 本身不会被拒绝
 export class ApiError extends Error {
@@ -34,6 +35,12 @@ export async function listTasks(): Promise<Task[]> {
   const r = await app.ListTasks()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.tasks
+}
+
+export async function listHistory(): Promise<RunRecord[]> {
+  const r = await app.ListHistory()
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.history
 }
 
 export async function startBackup(name: string, password: string): Promise<string> {
