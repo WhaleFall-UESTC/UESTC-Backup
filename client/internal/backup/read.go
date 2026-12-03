@@ -14,6 +14,36 @@ import (
 	"client/internal/errs"
 )
 
+// ArchiveInfo 是归档的公开信息，不需要口令即可读取
+type ArchiveInfo struct {
+	Encrypted bool  `json:"encrypted"`
+	Size      int64 `json:"size"`
+}
+
+// Inspect 只读归档头，返回是否加密和存盘大小
+func Inspect(archive string) (ArchiveInfo, error) {
+	f, err := os.Open(archive)
+	if err != nil {
+		return ArchiveInfo{}, err
+	}
+	defer func() { _ = f.Close() }()
+
+	h, err := readPublicHeader(f, archive)
+	if err != nil {
+		return ArchiveInfo{}, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return ArchiveInfo{}, err
+	}
+	return ArchiveInfo{Encrypted: h.algorithm == AlgorithmAES, Size: info.Size()}, nil
+}
+
+// Browse 读出归档里的全部记录，顺序同打包时，供前端拼文件树
+func Browse(archive, password string) ([]Record, error) {
+	return ReadIndex(archive, password)
+}
+
 // ReadIndex 读出归档里的全部记录，顺序同打包时。它只跳过数据区，不校验记录内容
 func ReadIndex(archive, password string) ([]Record, error) {
 	f, cleanup, err := openArchive(archive, password)
