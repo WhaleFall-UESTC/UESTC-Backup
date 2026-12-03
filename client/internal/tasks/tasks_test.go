@@ -186,12 +186,14 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("Add() error = %v", err)
 	}
 
+	id := list[0].ID
 	list, err = Update(list, "a", Task{Name: "c", Source: src, Destination: dest, Algorithm: "lz77"})
 	if err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
-	if list[0] != (Task{Name: "c", Source: src, Destination: dest, Algorithm: "lz77"}) {
-		t.Errorf("Update() left the first task as %+v, want it replaced by c", list[0])
+	want := Task{ID: id, Name: "c", Source: src, Destination: dest, Algorithm: "lz77"}
+	if list[0] != want {
+		t.Errorf("Update() left the first task as %+v, want %+v", list[0], want)
 	}
 
 	if _, err := Update(list, "a", first); !errors.Is(err, errs.ErrInvalidArgument) {
@@ -224,6 +226,39 @@ func TestUpdateRevalidates(t *testing.T) {
 				t.Errorf("Update() error = %v, want errs.ErrInvalidArgument", err)
 			}
 		})
+	}
+}
+
+// 新任务有稳定 ID，改名时保留，旧任务文件没有 ID 也能读
+func TestTaskIDSurvivesRenameAndOldFiles(t *testing.T) {
+	src := t.TempDir()
+	list, err := Add(nil, Task{Name: "a", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp")})
+	if err != nil {
+		t.Fatalf("Add() error = %v", err)
+	}
+	if list[0].ID == "" {
+		t.Fatal("Add() left the task ID empty")
+	}
+	id := list[0].ID
+	list, err = Update(list, "a", Task{Name: "b", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp")})
+	if err != nil {
+		t.Fatalf("Update() error = %v", err)
+	}
+	if list[0].ID != id {
+		t.Errorf("Update() changed task ID from %q to %q", id, list[0].ID)
+	}
+
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	old := `[{"name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if len(loaded) != 1 || loaded[0].ID != "" {
+		t.Errorf("Load() on an old task file = %+v, want one task without ID", loaded)
 	}
 }
 

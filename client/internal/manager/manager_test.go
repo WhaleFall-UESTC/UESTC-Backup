@@ -2,6 +2,7 @@ package manager
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -54,7 +55,11 @@ func TestTaskAddAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 2 || list[0] != a || list[1] != b {
+	if len(list) != 2 {
+		t.Fatalf("ListTasks() = %+v, want two tasks", list)
+	}
+	a.ID, b.ID = list[0].ID, list[1].ID
+	if list[0] != a || list[1] != b {
 		t.Errorf("ListTasks() = %+v, want [a encrypted, b]", list)
 	}
 }
@@ -79,7 +84,11 @@ func TestTaskSaveAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 2 || list[1] != c {
+	if len(list) != 2 {
+		t.Fatalf("SaveTask() renamed b to c, but ListTasks() = %+v", list)
+	}
+	c.ID = list[1].ID
+	if list[1] != c {
 		t.Errorf("SaveTask() renamed b to c, but ListTasks() = %+v", list)
 	}
 
@@ -92,6 +101,33 @@ func TestTaskSaveAndDelete(t *testing.T) {
 	}
 	if len(list) != 1 || list[0] != c {
 		t.Errorf("ListTasks() after DeleteTask() = %+v, want only c", list)
+	}
+}
+
+// 旧任务文件第一次读出时补 ID 并落盘，第二次读出保持不变
+func TestListTasksMigratesOldIDs(t *testing.T) {
+	useTempConfig(t)
+	path, err := TasksPath()
+	if err != nil {
+		t.Fatalf("TasksPath() error = %v", err)
+	}
+	old := `[{"name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := ListTasks()
+	if err != nil {
+		t.Fatalf("ListTasks() error = %v", err)
+	}
+	if len(first) != 1 || first[0].ID == "" {
+		t.Fatalf("ListTasks() = %+v, want one task with an ID", first)
+	}
+	second, err := ListTasks()
+	if err != nil {
+		t.Fatalf("second ListTasks() error = %v", err)
+	}
+	if len(second) != 1 || second[0].ID != first[0].ID {
+		t.Errorf("second ListTasks() = %+v, want the same task ID %q", second, first[0].ID)
 	}
 }
 
@@ -117,7 +153,11 @@ func TestTaskServiceRejectsBadChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 1 || list[0] != a {
+	if len(list) != 1 {
+		t.Fatalf("ListTasks() after the rejected changes = %+v, want only a", list)
+	}
+	a.ID = list[0].ID
+	if list[0] != a {
 		t.Errorf("ListTasks() after the rejected changes = %+v, want only a", list)
 	}
 }

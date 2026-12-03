@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 // Task 是一条备份任务。口令不落盘，Encrypted 只记这个任务加密，跑的时候口令单独给
 type Task struct {
+	ID          string `json:"id,omitempty"`
 	Name        string `json:"name"`
 	Source      string `json:"source"`
 	Destination string `json:"destination"`
@@ -77,7 +79,9 @@ func Add(list []Task, t Task) ([]Task, error) {
 	if Find(list, t.Name) >= 0 {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
-	return append(list, t), nil
+	list = append(list, t)
+	list, _ = EnsureIDs(list)
+	return list, nil
 }
 
 // Update 把 name 指向的任务换成 t，换之前重新校验；任务不存在或新名字和别的任务重复报错
@@ -96,8 +100,34 @@ func Update(list []Task, name string, t Task) ([]Task, error) {
 	if j := Find(list, t.Name); j >= 0 && j != i {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
+	t.ID = list[i].ID
 	list[i] = t
+	list, _ = EnsureIDs(list)
 	return list, nil
+}
+
+// EnsureIDs 给旧任务补上稳定 ID，返回是否改过列表；任务改名和换路径都不换 ID
+func EnsureIDs(list []Task) ([]Task, bool) {
+	used := make(map[string]bool, len(list))
+	for _, t := range list {
+		if t.ID != "" {
+			used[t.ID] = true
+		}
+	}
+	changed := false
+	for i := range list {
+		if list[i].ID != "" {
+			continue
+		}
+		id := rand.Text()
+		for used[id] {
+			id = rand.Text()
+		}
+		list[i].ID = id
+		used[id] = true
+		changed = true
+	}
+	return list, changed
 }
 
 // absTask 把 Source 和 Destination 转成绝对路径
