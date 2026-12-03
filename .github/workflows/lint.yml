@@ -75,6 +75,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test frontend
+        run: npm test
+
       - name: Build frontend
         # npm run build 里带 vue-tsc --noEmit，类型检查不过这里就挂
         run: npm run build

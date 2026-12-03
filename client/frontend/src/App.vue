@@ -6,6 +6,7 @@ import RestorePage from './pages/RestorePage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import HistoryPage from './pages/HistoryPage.vue'
+import DeletePage from './pages/DeletePage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
@@ -32,6 +33,7 @@ const allNavs = [...navs, ...footNavs]
 const collapsed = ref(false)
 const currentPageComponent = computed(() => {
   if (currentPage.value === 'history') return HistoryPage
+  if (currentPage.value === 'delete') return DeletePage
   return allNavs.find((n) => n.key === currentPage.value)!.page
 })
 

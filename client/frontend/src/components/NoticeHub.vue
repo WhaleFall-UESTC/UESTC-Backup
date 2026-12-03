@@ -4,7 +4,7 @@ import { notices, noticeToast, hubOpen, dismissAll } from '../store/notices'
 import NoticeCard from './NoticeCard.vue'
 
 // 最新一条浮在铃铛上面，点铃铛展开全部
-const toast = computed(() => notices.value.find((n) => n.id === noticeToast.value))
+const toast = computed(() => (hubOpen.value ? undefined : notices.value.find((n) => n.id === noticeToast.value)))
 </script>
 
 <template>

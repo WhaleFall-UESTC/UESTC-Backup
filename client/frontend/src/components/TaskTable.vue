@@ -7,7 +7,7 @@ import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
-defineEmits<{ backup: [Task]; cancel: []; edit: [Task]; history: [Task] }>()
+defineEmits<{ backup: [Task]; cancel: []; edit: [Task]; more: [Task] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
 
@@ -78,9 +78,6 @@ const rows = computed<Row[]>(() =>
           <td class="path" :title="r.task.destination">{{ r.task.destination }}</td>
           <td><StatusPill :run="r.run" /></td>
           <td class="actions">
-            <button type="button" class="btn sm ghost icon" aria-label="运行记录" title="运行记录" @click="$emit('history', r.task)">
-              <svg class="ico sm"><use href="#i-clock" /></svg>
-            </button>
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>
             <template v-else>
               <button type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
@@ -88,6 +85,9 @@ const rows = computed<Row[]>(() =>
               </button>
               <button type="button" class="btn sm secondary icon" aria-label="编辑" @click="$emit('edit', r.task)">
                 <svg class="ico sm"><use href="#i-edit" /></svg>
+              </button>
+              <button type="button" class="btn sm ghost icon" aria-label="更多操作" @click="$emit('more', r.task)">
+                <svg class="ico sm"><use href="#i-more" /></svg>
               </button>
             </template>
           </td>
