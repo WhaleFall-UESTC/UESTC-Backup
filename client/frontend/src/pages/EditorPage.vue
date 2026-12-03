@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { currentPage } from '../store/nav'
+import { currentPage, editingName } from '../store/nav'
+import { loadTasks, tasks } from '../store/tasks'
+import { notify } from '../store/notices'
 import * as api from '../api'
+import type { Task } from '../api'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -10,6 +13,8 @@ const tabs = [
   { key: 'schedule', label: '计划' },
   { key: 'options', label: '选项' },
 ] as const
+
+type TabKey = (typeof tabs)[number]['key']
 
 const index = ref(0)
 const tab = computed(() => tabs[index.value])
@@ -22,6 +27,9 @@ const source = ref('')
 const destDir = ref('')
 const destFile = ref('')
 
+// 编辑已有任务时是原任务，新建时是 null
+const editing = ref<Task | null>(null)
+
 const baseName = (p: string) => p.split('\\').pop()
 
 // 归档全路径，文件名留空用“源目录名.dbkp”
@@ -31,6 +39,9 @@ const dest = computed(() => {
   const base = destFile.value.trim() || (source.value.trim() ? `${baseName(source.value.trim())}.dbkp` : '')
   return base ? `${dir}\\${base}` : dir
 })
+
+// Windows 路径不分大小写，尾部的反斜杠去掉再比前缀
+const inside = (dst: string, src: string) => dst.toLowerCase().startsWith(`${src.replace(/\\+$/, '').toLowerCase()}\\`)
 
 async function browse(key: 'source' | 'dir') {
   const title = key === 'source' ? '选择源目录' : '选择归档的保存位置'
@@ -43,22 +54,96 @@ async function browse(key: 'source' | 'dir') {
 
 // 字段后面跟的错误，改输入就收掉
 const errors = ref<Record<string, string>>({})
+const saveError = ref('')
 
 function clearError(key: string) {
   delete errors.value[key]
 }
 
+function clearErrors() {
+  errors.value = {}
+  saveError.value = ''
+}
+
+function setError(key: string, msg: string): false {
+  errors.value[key] = msg
+  return false
+}
+
+// cross 是“归档不能落在源目录里面”这条交叉校验，继续时也查
+function validate(key: TabKey, cross = true): boolean {
+  const src = source.value.trim()
+  const dst = dest.value
+  if (key === 'basic') {
+    if (!name.value.trim()) return setError('name', '请填写任务名称')
+    if (tasks.value.some((t) => t.name !== editing.value?.name && t.name === name.value.trim()))
+      return setError('name', '已有同名的任务')
+  }
+  if (key === 'source') {
+    if (!src) return setError('source', '请选择源目录')
+    if (cross && dst && inside(dst, src)) return setError('source', `归档 ${dst} 在源目录里面，换一个位置`)
+  }
+  if (key === 'target') {
+    if (!destDir.value.trim()) return setError('destDir', '请选择归档的保存位置')
+    if (cross && src && inside(dst, src)) return setError('destDir', '归档在源目录里面，换一个位置')
+  }
+  return true
+}
+
+// 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的；
+// 报错的输入框藏在别的页签里时聚焦不生效，跳过去再查一遍
+async function save() {
+  const bad = tabs.findIndex((t) => !validate(t.key, false))
+  if (bad >= 0) {
+    clearErrors()
+    index.value = bad
+    validate(tabs[bad].key)
+    return
+  }
+  const t: Task = {
+    name: name.value.trim(),
+    source: source.value.trim(),
+    destination: dest.value,
+    algorithm: algo.value,
+    encrypted: encrypted.value,
+  }
+  try {
+    if (editing.value) await api.saveTask(editing.value.name, t)
+    else await api.addTask(t)
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : String(e)
+    return
+  }
+  await loadTasks()
+  notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
+  currentPage.value = 'home'
+}
+
 function goTo(k: number) {
+  clearErrors()
   index.value = k
 }
 
 function prev() {
+  clearErrors()
   if (index.value === 0) currentPage.value = 'home'
   else index.value--
 }
 
 function next() {
-  if (!last.value) index.value++
+  clearErrors()
+  if (!validate(tab.value.key)) return
+  if (last.value) save()
+  else index.value++
+}
+
+// 输入框里按回车等于点继续，输入法选字的回车不算
+function onKeydown(e: KeyboardEvent) {
+  const el = e.target
+  if (e.key !== 'Enter' || e.isComposing) return
+  if (!(el instanceof HTMLInputElement) || el.type !== 'text' || el.readOnly) return
+  e.preventDefault()
+  next()
 }
 </script>
 
@@ -81,7 +166,14 @@ function next() {
       </ol>
     </header>
 
-    <form autocomplete="off" @submit.prevent>
+    <div v-show="saveError" class="editor-body">
+      <div class="alert tone-fail">
+        <svg class="ico"><use href="#i-x-circle" /></svg>
+        <div>{{ saveError }}</div>
+      </div>
+    </div>
+
+    <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-show="tab.key === 'basic'" class="editor-body">
         <h2 class="page-title">基本设置</h2>
         <div v-show="encrypted" class="alert tone-info">
