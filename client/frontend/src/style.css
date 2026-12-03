@@ -1217,6 +1217,86 @@ td:last-child {
   border-radius: 6px;
 }
 
+/* 步骤条。编辑页和还原流程都拿它当页签，点得动 */
+.stepper {
+  display: flex;
+}
+
+.stepper li {
+  position: relative;
+  flex: 1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--g500);
+}
+
+.stepper li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: calc(50% + 18px);
+  right: calc(-50% + 18px);
+  height: 2px;
+  background: var(--g200);
+}
+
+.stepper li.done:not(:last-child)::after {
+  background: var(--violet);
+}
+
+.stepper .step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stepper .node {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--g200);
+  border-radius: 50%;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.stepper .step:hover .node {
+  border-color: var(--violet);
+}
+
+.stepper li.done .node {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: #fff;
+}
+
+.stepper li.current .node {
+  border-color: var(--violet);
+  color: var(--violet);
+  box-shadow: 0 0 0 4px var(--violet-bg);
+}
+
+.stepper li.done,
+.stepper li.current {
+  color: var(--g900);
+}
+
+.stepper li.current .lbl {
+  font-weight: 600;
+}
+
 /* 详情视图的表格，操作一列固定在右边 */
 .details th,
 .details td {
@@ -1289,6 +1369,73 @@ td:last-child {
 .row-progress .pct {
   min-width: 4ch;
   text-align: right;
+}
+
+/* 编辑页：新建任务和编辑任务共用 */
+.editor-header {
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.editor-head p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.editor-body,
+.editor-foot,
+.flow-body,
+.flow-foot {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.editor-body.wide,
+.editor-foot.wide,
+.flow-body.wide,
+.flow-foot.wide {
+  max-width: 1000px;
+}
+
+.editor-foot {
+  padding-top: 32px;
+}
+
+.editor-body > * + *,
+.flow-body > * + * {
+  margin-top: 20px;
+}
+
+.panel-title + .hint,
+.panel-title + .choice-stack,
+.panel-title + .schedule-summary {
+  margin-top: 12px;
+}
+
+.schedule-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--g100);
+  border-radius: 8px;
+  background: var(--g50);
+  font-size: 13px;
 }
 
 /* 窗口比 960 还窄时，并排的几块改成上下叠放 */
