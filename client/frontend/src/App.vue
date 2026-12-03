@@ -9,6 +9,7 @@ import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs } from './store/jobs'
 import { loadTasks } from './store/tasks'
+import { currentPage } from './store/nav'
 import { notify } from './store/notices'
 import { ApiError } from './api'
 
@@ -23,11 +24,9 @@ const footNavs = [
   { key: 'about', label: '关于', icon: 'info', page: AboutPage },
 ] as const
 
-type PageKey = (typeof navs)[number]['key'] | (typeof footNavs)[number]['key']
 const allNavs = [...navs, ...footNavs]
-const current = ref<PageKey>('home')
 const collapsed = ref(false)
-const currentPage = computed(() => allNavs.find((n) => n.key === current.value)!.page)
+const currentPageComponent = computed(() => allNavs.find((n) => n.key === currentPage.value)!.page)
 
 function toggleCollapse() {
   collapsed.value = !collapsed.value
@@ -56,8 +55,8 @@ onMounted(() => {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: current === n.key }"
-          @click="current = n.key"
+          :class="{ active: currentPage === n.key }"
+          @click="currentPage = n.key"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -69,8 +68,8 @@ onMounted(() => {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: current === n.key }"
-          @click="current = n.key"
+          :class="{ active: currentPage === n.key }"
+          @click="currentPage = n.key"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -91,7 +90,7 @@ onMounted(() => {
       </header>
 
       <main class="content">
-        <component :is="currentPage" />
+        <component :is="currentPageComponent" />
       </main>
     </div>
   </div>
