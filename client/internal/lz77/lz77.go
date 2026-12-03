@@ -156,9 +156,10 @@ func (e *encoder) run() error {
 		if maxLen > maxMatch {
 			maxLen = maxMatch
 		}
+		h := e.hashAt(pos)
 		dist, length := 0, 0
 		if maxLen >= minMatch {
-			dist, length = e.findMatch(pos, maxLen)
+			dist, length = e.findMatch(pos, h, maxLen)
 		}
 		if length >= minMatch {
 			if err := e.emitLiterals(); err != nil {
@@ -167,14 +168,15 @@ func (e *encoder) run() error {
 			if err := e.emitMatch(dist, length); err != nil {
 				return err
 			}
-			for i := 0; i < length; i++ {
-				e.insert(pos + i)
+			e.insertHash(pos, h)
+			for i := 1; i < length; i++ {
+				e.insertHash(pos+i, e.hashAt(pos+i))
 			}
 			pos += length
 			continue
 		}
 		e.lit = append(e.lit, e.buf[pos-e.base])
-		e.insert(pos)
+		e.insertHash(pos, h)
 		pos++
 		if len(e.lit) == maxLiteral {
 			if err := e.emitLiterals(); err != nil {
@@ -207,10 +209,19 @@ func (e *encoder) fill(pos int) error {
 	return nil
 }
 
-// findMatch 在窗口里找 pos 处的最长匹配，找不到返回 0
-func (e *encoder) findMatch(pos, maxLen int) (dist, length int) {
+// hashAt 算 pos 处三字节前缀的哈希，凑不够三字节时返回 -1
+func (e *encoder) hashAt(pos int) int {
+	if pos+minMatch > e.end {
+		return -1
+	}
 	i := pos - e.base
-	cand := e.head[hash(e.buf[i], e.buf[i+1], e.buf[i+2])]
+	return hash(e.buf[i], e.buf[i+1], e.buf[i+2])
+}
+
+// findMatch 在窗口里找 pos 处的最长匹配，找不到返回 0，h 是 hashAt(pos) 的结果
+func (e *encoder) findMatch(pos, h, maxLen int) (dist, length int) {
+	i := pos - e.base
+	cand := e.head[h]
 	for steps := 0; cand >= 0 && pos-cand <= windowSize && steps < maxChain; steps++ {
 		c := cand - e.base
 		l := 0
@@ -231,13 +242,11 @@ func (e *encoder) findMatch(pos, maxLen int) (dist, length int) {
 	return dist, length
 }
 
-// insert 把 pos 处的三字节前缀记进哈希链
-func (e *encoder) insert(pos int) {
-	if pos+minMatch > e.end {
+// insertHash 把 pos 处的三字节前缀记进哈希链，h 是 hashAt(pos) 的结果
+func (e *encoder) insertHash(pos, h int) {
+	if h < 0 {
 		return
 	}
-	i := pos - e.base
-	h := hash(e.buf[i], e.buf[i+1], e.buf[i+2])
 	e.prev[pos%ringSize] = e.head[h]
 	e.head[h] = pos
 }
