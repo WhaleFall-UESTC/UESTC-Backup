@@ -4,7 +4,7 @@ import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
-import { currentPage } from '../store/nav'
+import { currentPage, openTaskHistory } from '../store/nav'
 import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
@@ -60,6 +60,10 @@ function cancelRunning() {
   if (!j) return
   api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
 }
+
+function showHistory(t: Task) {
+  openTaskHistory(t.id, t.name)
+}
 </script>
 
 <template>
@@ -108,9 +112,9 @@ function cancelRunning() {
         </div>
       </div>
 
-      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" @history="showHistory" />
       <div v-else-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
+        <TaskCard v-for="t in shown" :key="t.id || t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @history="showHistory(t)" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>
