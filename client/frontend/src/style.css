@@ -2236,6 +2236,130 @@ mark {
   word-break: break-all;
 }
 
+/* 设置 */
+.settings-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-head h2 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.settings-head p {
+  color: var(--g500);
+}
+
+.setting {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.setting-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.setting-left h3 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.setting-left p {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--g500);
+  text-wrap: balance;
+}
+
+.setting-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.setting-right .select {
+  max-width: 320px;
+}
+
+/* 关于 */
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.about-head h3 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--violet-bg);
+  color: var(--violet);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.about-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.about-body p + p {
+  margin-top: 4px;
+}
+
+.kv {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.kv > div {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  gap: 12px;
+  padding: 12px 20px;
+  font-size: 13px;
+}
+
+.kv > div + div {
+  border-top: 1px solid var(--g100);
+}
+
+.kv dt {
+  color: var(--g500);
+}
+
+.kv dd {
+  min-width: 0;
+  word-break: break-all;
+}
+
 /* 窗口比 960 还窄时，并排的几块改成上下叠放 */
 @media (max-width: 860px) {
   .entry-grid,

@@ -28,6 +28,7 @@ def run(cmd, cwd=None, stdin_data=None):
         p = subprocess.run(
             cmd, cwd=str(cwd) if cwd else None,
             input=stdin_data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            encoding="utf-8", errors="replace",
         )
         return p.returncode, p.stdout, p.stderr
     except (FileNotFoundError, OSError) as e:
@@ -118,6 +119,10 @@ def golangci_check(module: Path):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description="Go 规范工具链检查（gofmt / go vet / golangci-lint）")
     parser.add_argument("--repo", help="仓库路径（默认当前目录）")
     parser.add_argument("--files", nargs="+", help="只检查指定 .go 文件")

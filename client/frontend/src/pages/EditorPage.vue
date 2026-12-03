@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { currentPage, editingName } from '../store/nav'
 import { loadTasks, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
+import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
 
@@ -163,8 +164,16 @@ function onKeydown(e: KeyboardEvent) {
 const title = computed(() => (editing.value ? `正在编辑：${editing.value.name}` : '新建任务'))
 
 // openEditor 带了任务名就回填；任务不在了回首页
-onMounted(() => {
-  if (!editingName.value) return
+onMounted(async () => {
+  if (!editingName.value) {
+    try {
+      await loadSettings()
+      algo.value = settings.value.default_algorithm as 'none' | 'lz77' | 'huffman'
+    } catch (e) {
+      notify('warn', '设置读不出来', e instanceof Error ? e.message : String(e))
+    }
+    return
+  }
   const t = taskByName(editingName.value)
   if (!t) {
     notify('fail', '找不到任务', `「${editingName.value}」`)
