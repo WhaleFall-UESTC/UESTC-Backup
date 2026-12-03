@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Task, Snapshot } from '../api'
+import { lastRuns, type TaskRun } from '../store/tasks'
+import { currentJob } from '../store/jobs'
+import { rel, fmtDur, isIndeterminate } from '../format'
+import StatusPill from './StatusPill.vue'
+
+const props = defineProps<{ tasks: Task[] }>()
+defineEmits<{ backup: [Task]; cancel: [] }>()
+
+const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
+
+interface Row {
+  task: Task
+  run?: TaskRun
+  running: Snapshot | null
+  pctLabel: string
+  indeterminate: boolean
+  sub: string
+  lastOk: string
+  duration: string
+}
+
+const rows = computed<Row[]>(() =>
+  props.tasks.map((t) => {
+    const run = lastRuns.value[t.name]
+    const j = currentJob.value
+    const running = j && j.kind === 'backup' && j.task === t.name ? j : null
+    const pct = running && running.total_files ? (running.done_files / running.total_files) * 100 : 0
+    return {
+      task: t,
+      run,
+      running,
+      pctLabel: `${Math.round(pct)}%`,
+      indeterminate: running ? isIndeterminate(running) : false,
+      sub: `${algoNames[t.algorithm] ?? t.algorithm}${t.encrypted ? ' · 已加密' : ''}`,
+      lastOk: run?.okAt ? rel(run.okAt) : '从未',
+      duration: run?.durationNs ? fmtDur(run.durationNs / 1e9) : '—',
+    }
+  }),
+)
+</script>
+
+<template>
+  <div class="card table-wrap">
+    <table class="details">
+      <thead>
+        <tr>
+          <th>任务</th>
+          <th>上次成功备份</th>
+          <th>用时</th>
+          <th>源</th>
+          <th>归档</th>
+          <th>状态</th>
+          <th class="actions">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.task.name" :class="{ running: r.running }">
+          <td>
+            <div class="cell-main">{{ r.task.name }}</div>
+            <span class="cell-sub">{{ r.sub }}</span>
+          </td>
+          <td v-if="r.running">
+            <div class="row-progress">
+              <div class="bar" :class="{ indeterminate: r.indeterminate }">
+                <div class="bar-fill" :style="{ width: r.running.total_files ? ((r.running.done_files / r.running.total_files) * 100).toFixed(1) + '%' : '0%' }"></div>
+              </div>
+              <span class="pct">{{ r.pctLabel }}</span>
+            </div>
+          </td>
+          <td v-else>{{ r.lastOk }}</td>
+          <td>{{ r.running ? '—' : r.duration }}</td>
+          <td class="path" :title="r.task.source">{{ r.task.source }}</td>
+          <td class="path" :title="r.task.destination">{{ r.task.destination }}</td>
+          <td><StatusPill :run="r.run" /></td>
+          <td class="actions">
+            <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>
+            <button v-else type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
+              <svg class="ico sm"><use href="#i-play" /></svg>
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>

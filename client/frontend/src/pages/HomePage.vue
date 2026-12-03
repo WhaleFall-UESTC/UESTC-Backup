@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
@@ -9,7 +9,10 @@ import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
 import TaskCard from '../components/TaskCard.vue'
+import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
+
+const homeView = ref<'list' | 'details'>('list')
 
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
@@ -94,10 +97,19 @@ function cancelRunning() {
             <svg class="ico sm"><use href="#i-search" /></svg>
             <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" />
           </div>
+          <div class="segmented" role="group" aria-label="视图">
+            <button type="button" :class="{ active: homeView === 'list' }" @click="homeView = 'list'">
+              <svg class="ico sm"><use href="#i-rows" /></svg>列表
+            </button>
+            <button type="button" :class="{ active: homeView === 'details' }" @click="homeView = 'details'">
+              <svg class="ico sm"><use href="#i-list" /></svg>详情
+            </button>
+          </div>
         </div>
       </div>
 
-      <div v-if="shown.length" class="tasks">
+      <TaskTable v-if="shown.length && homeView === 'details" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <div v-else-if="shown.length" class="tasks">
         <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
