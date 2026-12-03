@@ -62,7 +62,7 @@ function cancelRunning() {
 }
 
 function showHistory(t: Task) {
-  openTaskHistory(t.id, t.name)
+  openTaskHistory(t.id)
 }
 </script>
 
@@ -114,7 +114,7 @@ function showHistory(t: Task) {
 
       <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" @history="showHistory" />
       <div v-else-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.id || t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @history="showHistory(t)" />
+        <TaskCard v-for="t in shown" :key="t.id" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @history="showHistory(t)" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>

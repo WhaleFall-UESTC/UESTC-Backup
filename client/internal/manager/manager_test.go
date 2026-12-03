@@ -104,8 +104,8 @@ func TestTaskSaveAndDelete(t *testing.T) {
 	}
 }
 
-// 旧任务文件第一次读出时补 ID 并落盘，第二次读出保持不变
-func TestListTasksMigratesOldIDs(t *testing.T) {
+// 缺少 ID 的旧格式直接报错，不会被自动改写
+func TestListTasksRejectsMissingID(t *testing.T) {
 	useTempConfig(t)
 	path, err := TasksPath()
 	if err != nil {
@@ -115,19 +115,15 @@ func TestListTasksMigratesOldIDs(t *testing.T) {
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	first, err := ListTasks()
+	if _, err := ListTasks(); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Errorf("ListTasks() error = %v, want errs.ErrInvalidArgument", err)
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("ListTasks() error = %v", err)
+		t.Fatalf("ReadFile() error = %v", err)
 	}
-	if len(first) != 1 || first[0].ID == "" {
-		t.Fatalf("ListTasks() = %+v, want one task with an ID", first)
-	}
-	second, err := ListTasks()
-	if err != nil {
-		t.Fatalf("second ListTasks() error = %v", err)
-	}
-	if len(second) != 1 || second[0].ID != first[0].ID {
-		t.Errorf("second ListTasks() = %+v, want the same task ID %q", second, first[0].ID)
+	if string(data) != old {
+		t.Error("ListTasks() rewrote the invalid task file")
 	}
 }
 

@@ -2,11 +2,11 @@
 import { computed, onMounted } from 'vue'
 import HistoryList from '../components/HistoryList.vue'
 import StatusPill from '../components/StatusPill.vue'
-import { currentPage, historyTaskID, historyTaskName } from '../store/nav'
+import { currentPage, historyTaskID } from '../store/nav'
 import { history, historyError, historyForTask, historyLoading, loadHistory } from '../store/history'
 import { lastRunForTask, tasks } from '../store/tasks'
 
-const task = computed(() => tasks.value.find((t) => t.id === historyTaskID.value || (!historyTaskID.value && t.name === historyTaskName.value)))
+const task = computed(() => tasks.value.find((t) => t.id === historyTaskID.value))
 const records = computed(() => (task.value ? historyForTask(task.value) : []))
 const run = computed(() => (task.value ? lastRunForTask(task.value) : undefined))
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }

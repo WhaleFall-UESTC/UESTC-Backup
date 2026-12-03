@@ -26,13 +26,13 @@ function apply(s: Snapshot) {
 function recordFinished(s: Snapshot) {
   if (s.kind !== 'backup' || !s.task) return
   if (s.state === 'cancelled') {
-    recordRun(s.task_id, s.task, { state: 'cancel', at: Date.now() })
+    recordRun(s.task_id, { state: 'cancel', at: Date.now() })
     return
   }
   const r = s.result
   if (!r) return
   const skips = (r.skips ?? []).map((k) => ({ path: k.path, reason: k.reason }))
-  recordRun(s.task_id, s.task, {
+  recordRun(s.task_id, {
     state: r.code === 0 || skips.length > 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
     at: Date.now(),
     durationNs: r.duration,

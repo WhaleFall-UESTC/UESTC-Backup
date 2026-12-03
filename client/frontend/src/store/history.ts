@@ -32,7 +32,7 @@ export async function loadHistory(): Promise<RunRecord[]> {
 export function historyForTask(task: Task): RunRecord[] {
   return history.value.filter((r) => {
     if (r.kind === 'backup') {
-      return (task.id && r.task_id === task.id) || (!r.task_id && r.task === task.name)
+      return r.task_id === task.id
     }
     return r.archive === task.destination
   })

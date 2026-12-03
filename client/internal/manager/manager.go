@@ -37,20 +37,7 @@ func ListTasks() ([]tasks.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, err := tasks.Load(path)
-	if err != nil {
-		return nil, err
-	}
-	list, changed := tasks.EnsureIDs(list)
-	if changed {
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return nil, err
-		}
-		if err := tasks.Save(path, list); err != nil {
-			return nil, err
-		}
-	}
-	return list, nil
+	return tasks.Load(path)
 }
 
 // AddTask 新增一条任务并落盘，名字重复报错

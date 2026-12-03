@@ -14,8 +14,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	src := t.TempDir()
 	path := filepath.Join(t.TempDir(), "tasks.json")
 	want := []Task{
-		{Name: "文档", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77"},
-		{Name: "照片", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
+		{ID: "a", Name: "文档", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77"},
+		{ID: "b", Name: "照片", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
 	}
 	if err := Save(path, want); err != nil {
 		t.Fatalf("Save() error = %v", err)
@@ -60,14 +60,15 @@ func TestLoadMissingFileIsEmpty(t *testing.T) {
 	}
 }
 
-// 坏的 JSON 和不认识的字段都按坏配置拒掉
+// 坏的 JSON、不认识的字段和缺少 ID 都按坏配置拒掉
 func TestLoadRejectsBadFile(t *testing.T) {
 	tests := []struct {
 		name    string
 		content string
 	}{
 		{"不是 JSON", "not json"},
-		{"字段名不认识", `[{"name":"a","source":"s","destination":"d","algorithm":"lz77","extra":1}]`},
+		{"字段名不认识", `[{"id":"a","name":"a","source":"s","destination":"d","algorithm":"lz77","extra":1}]`},
+		{"任务没有 ID", `[{"name":"a","source":"s","destination":"d","algorithm":"lz77"}]`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,8 +145,8 @@ func TestEncryptedSurvivesSaveLoad(t *testing.T) {
 	src := t.TempDir()
 	path := filepath.Join(t.TempDir(), "tasks.json")
 	want := []Task{
-		{Name: "a", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77", Encrypted: true},
-		{Name: "b", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
+		{ID: "a", Name: "a", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77", Encrypted: true},
+		{ID: "b", Name: "b", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
 	}
 	if err := Save(path, want); err != nil {
 		t.Fatalf("Save() error = %v", err)
@@ -158,8 +159,8 @@ func TestEncryptedSurvivesSaveLoad(t *testing.T) {
 		t.Errorf("Load() = %+v, want a encrypted and b plain", got)
 	}
 
-	// 旧版任务文件没有 encrypted 字段
-	old := `[{"name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
+	// 没有 encrypted 字段时读出来是 false
+	old := `[{"id":"old","name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
 	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
 		t.Fatalf("Setup failed: write the task file: %v", err)
 	}
@@ -229,8 +230,8 @@ func TestUpdateRevalidates(t *testing.T) {
 	}
 }
 
-// 新任务有稳定 ID，改名时保留，旧任务文件没有 ID 也能读
-func TestTaskIDSurvivesRenameAndOldFiles(t *testing.T) {
+// 新任务有稳定 ID，改名时保留
+func TestTaskIDSurvivesRename(t *testing.T) {
 	src := t.TempDir()
 	list, err := Add(nil, Task{Name: "a", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp")})
 	if err != nil {
@@ -246,19 +247,6 @@ func TestTaskIDSurvivesRenameAndOldFiles(t *testing.T) {
 	}
 	if list[0].ID != id {
 		t.Errorf("Update() changed task ID from %q to %q", id, list[0].ID)
-	}
-
-	path := filepath.Join(t.TempDir(), "tasks.json")
-	old := `[{"name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
-	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := Load(path)
-	if err != nil {
-		t.Fatalf("Load() error = %v", err)
-	}
-	if len(loaded) != 1 || loaded[0].ID != "" {
-		t.Errorf("Load() on an old task file = %+v, want one task without ID", loaded)
 	}
 }
 

@@ -280,7 +280,7 @@ export namespace manager {
 export namespace tasks {
 	
 	export class Task {
-	    id?: string;
+	    id: string;
 	    name: string;
 	    source: string;
 	    destination: string;
