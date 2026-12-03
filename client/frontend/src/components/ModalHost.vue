@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
-import { modalOpen, modalContent, closeModal } from '../store/modal'
+import { modalOpen, modalContent, modalProps, closeModal } from '../store/modal'
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape' && modalOpen.value) closeModal()
@@ -13,7 +13,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 <template>
   <div v-if="modalOpen" class="modal-backdrop" @click.self="closeModal">
     <div class="modal" role="dialog" aria-modal="true">
-      <component :is="modalContent" v-if="modalContent" />
+      <component :is="modalContent" v-if="modalContent" v-bind="modalProps" @close="closeModal" />
     </div>
   </div>
 </template>

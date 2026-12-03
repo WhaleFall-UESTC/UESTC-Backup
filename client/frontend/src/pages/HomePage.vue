@@ -1,14 +1,62 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import * as api from '../api'
+import type { Task } from '../api'
+import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
 import { currentPage } from '../store/nav'
+import { currentJob } from '../store/jobs'
+import { notify } from '../store/notices'
+import { openModal, closeModal } from '../store/modal'
 import TaskCard from '../components/TaskCard.vue'
+import PasswordDialog from '../components/PasswordDialog.vue'
 
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
   if (!q) return tasks.value
   return tasks.value.filter((t) => [t.name, t.source, t.destination].some((s) => s.toLowerCase().includes(q)))
 })
+
+function busyTip() {
+  notify('warn', '有作业正在进行', '等它结束再来。')
+}
+
+function askBackup(t: Task) {
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
+  if (t.encrypted) {
+    openModal(PasswordDialog, {
+      verb: '备份',
+      task: t,
+      onOk: (pw: string) => {
+        closeModal()
+        startBackup(t, pw)
+      },
+    })
+  } else {
+    startBackup(t, '')
+  }
+}
+
+async function startBackup(t: Task, password: string) {
+  try {
+    await api.startBackup(t.name, password)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
+      busyTip()
+    } else {
+      notify('fail', '备份失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
+    }
+  }
+}
+
+function cancelRunning() {
+  const j = currentJob.value
+  if (!j) return
+  api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
+}
 </script>
 
 <template>
@@ -50,7 +98,7 @@ const shown = computed(() => {
       </div>
 
       <div v-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.name" :task="t" />
+        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>

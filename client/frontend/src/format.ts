@@ -1,3 +1,5 @@
+import type { Snapshot } from './api'
+
 // 数字和时间怎么说，照原型的口径
 export function fmtSize(n: number): string {
   if (n < 1024) return `${n} B`
@@ -22,4 +24,18 @@ export function rel(at: number): string {
 
 export function baseName(p: string): string {
   return p.split(/[\\/]/).pop() ?? p
+}
+
+export function kindLabel(kind: string): string {
+  return ({ backup: '备份', verify: '校验', restore: '还原' } as Record<string, string>)[kind] ?? kind
+}
+
+// 压缩、加密两个阶段引擎只发阶段事件，没有数量
+export function isIndeterminate(s: Snapshot): boolean {
+  return s.phase === '压缩' || s.phase === '加密'
+}
+
+export function phaseLine(s: Snapshot): string {
+  if (isIndeterminate(s)) return `${s.phase}中…`
+  return `${s.phase} ${s.done_files}/${s.total_files} 个文件 · ${fmtSize(s.done_bytes)}/${fmtSize(s.total_bytes)}`
 }

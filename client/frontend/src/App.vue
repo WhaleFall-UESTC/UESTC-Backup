@@ -7,11 +7,13 @@ import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
-import { initJobs } from './store/jobs'
+import { initJobs, currentJob } from './store/jobs'
 import { loadTasks } from './store/tasks'
 import { currentPage } from './store/nav'
 import { notify } from './store/notices'
+import * as api from './api'
 import { ApiError } from './api'
+import { phaseLine, isIndeterminate, kindLabel } from './format'
 
 const navs = [
   { key: 'home', label: '首页', icon: 'home', page: HomePage },
@@ -28,8 +30,20 @@ const allNavs = [...navs, ...footNavs]
 const collapsed = ref(false)
 const currentPageComponent = computed(() => allNavs.find((n) => n.key === currentPage.value)!.page)
 
+const job = currentJob
+const jobPct = computed(() => {
+  const j = job.value
+  return j && j.total_files ? (j.done_files / j.total_files) * 100 : 0
+})
+
 function toggleCollapse() {
   collapsed.value = !collapsed.value
+}
+
+function cancelJob() {
+  const j = job.value
+  if (!j) return
+  api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
 }
 
 onMounted(() => {
@@ -86,7 +100,23 @@ onMounted(() => {
         >
           <svg class="ico"><use href="#i-menu" /></svg>
         </button>
-        <div class="status-main"><span class="status-idle">没有正在运行的作业</span></div>
+        <div class="status-main">
+          <template v-if="job">
+            <div class="status-line">
+              <strong>{{ kindLabel(job.kind) }}{{ job.task ? `「${job.task}」` : '' }}</strong>
+              <span>–</span>
+              <span>{{ phaseLine(job) }}</span>
+            </div>
+            <div class="status-file path" :title="job.path">{{ job.path }}</div>
+          </template>
+          <span v-else class="status-idle">没有正在运行的作业</span>
+        </div>
+        <button v-if="job" type="button" class="btn sm secondary" @click="cancelJob">
+          <svg class="ico sm"><use href="#i-stop" /></svg>取消
+        </button>
+        <div v-if="job" class="bar" :class="{ indeterminate: isIndeterminate(job) }">
+          <div class="bar-fill" :style="{ width: jobPct + '%' }"></div>
+        </div>
       </header>
 
       <main class="content">

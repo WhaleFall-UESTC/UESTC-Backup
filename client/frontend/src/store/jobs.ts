@@ -2,18 +2,12 @@ import { ref } from 'vue'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import * as api from '../api'
 import type { Snapshot } from '../api'
-import { ErrCode } from '../api'
-import { fmtSize, fmtDur } from '../format'
+import { fmtSize, fmtDur, kindLabel } from '../format'
 import { recordRun } from './tasks'
 import { notify } from './notices'
 
 // 同一时间只有一个作业，current 是它的最新快照；结束的那一帧交给记录和通知，然后清掉
 export const currentJob = ref<Snapshot | null>(null)
-
-// 作业名：备份用任务名，其余的没有名字
-export function jobName(s: Snapshot): string {
-  return s.task
-}
 
 function apply(s: Snapshot) {
   if (s.state === 'running') {
@@ -40,31 +34,20 @@ function recordFinished(s: Snapshot) {
 
 // 结束的通知。失败正文是引擎的错误原文，翻成中文是后面单独的 PR
 function announce(s: Snapshot) {
+  const kind = kindLabel(s.kind)
   const r = s.result
   if (s.state === 'cancelled') {
-    notify('cancel', `${kindName(s)}已取消`, `已取消「${s.task}」的${kindName(s)}，没有留下半截归档。`)
+    notify('cancel', `${kind}已取消`, `已取消「${s.task}」的${kind}，没有留下半截归档。`)
     return
   }
   if (!r) return
-  if (r.code === 0 && r.skipped > 0) {
+  if (r.code !== 0) {
+    notify('fail', `${kind}失败`, `「${s.task}」：${r.message}`)
+  } else if (r.skipped > 0) {
     notify('warn', '备份完成，有跳过', `「${s.task}」跳过了 ${r.skipped} 个文件。`, r.skips)
-  } else if (r.code !== 0) {
-    if (r.code === ErrCode.JobBusy) {
-      notify('warn', '有作业正在进行', '等它结束再来。')
-    } else {
-      notify('fail', `${kindName(s)}失败`, `「${s.task}」：${r.message}`)
-    }
   } else {
-    notify('ok', backupDoneTitle(s), `「${s.task}」：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
+    notify('ok', s.kind === 'backup' ? '备份完成' : '校验通过', `「${s.task}」：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
   }
-}
-
-function kindName(s: Snapshot): string {
-  return { backup: '备份', verify: '校验', restore: '还原' }[s.kind] ?? s.kind
-}
-
-function backupDoneTitle(s: Snapshot): string {
-  return s.kind === 'backup' ? '备份完成' : '校验通过'
 }
 
 let inited = false
