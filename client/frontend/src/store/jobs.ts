@@ -81,5 +81,5 @@ export function initJobs() {
     const running = snaps.find((s) => s.state === 'running')
     if (running) currentJob.value = running
     else if (!lastJob.value && snaps.length) lastJob.value = snaps[snaps.length - 1]
-  })
+  }).catch((e) => notify('warn', '作业状态读不出来', e instanceof Error ? e.message : String(e)))
 }

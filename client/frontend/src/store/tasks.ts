@@ -4,9 +4,16 @@ import type { RunRecord, Task } from '../api'
 
 export const tasks = ref<Task[]>([])
 export const taskQuery = ref('')
+export const tasksError = ref('')
 
 export async function loadTasks() {
-  tasks.value = await api.listTasks()
+  tasksError.value = ''
+  try {
+    tasks.value = await api.listTasks()
+  } catch (e) {
+    tasksError.value = e instanceof Error ? e.message : String(e)
+    throw e
+  }
 }
 
 export function taskByName(name: string): Task | undefined {

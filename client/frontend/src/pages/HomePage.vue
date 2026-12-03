@@ -1,11 +1,15 @@
+<script lang="ts">
+const verifyJobs = new Map<string, import('../api').Task>()
+</script>
+
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import * as api from '../api'
-import type { Task } from '../api'
+import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
-import { tasks, taskQuery } from '../store/tasks'
+import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openDeleteTask, openEditor, openTaskHistory } from '../store/nav'
-import { currentJob } from '../store/jobs'
+import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
 import TaskCard from '../components/TaskCard.vue'
@@ -23,6 +27,10 @@ const shown = computed(() => {
 
 function busyTip() {
   notify('warn', '有作业正在进行', '等它结束再来。')
+}
+
+function retryTasks() {
+  loadTasks().catch((e) => notify('fail', '任务文件读不出来', e instanceof Error ? e.message : String(e)))
 }
 
 function askBackup(t: Task) {
@@ -75,9 +83,31 @@ function askVerify(t: Task) {
   }
 }
 
+function maybeRetryVerify(s: Snapshot | null) {
+  if (!s || s.kind !== 'verify' || s.state === 'running') return
+  const task = verifyJobs.get(s.id)
+  if (!task) return
+  verifyJobs.delete(s.id)
+  if (s.state === 'failed' && s.result?.code === ErrCode.WrongPassword) {
+    openModal(PasswordDialog, {
+      verb: '校验',
+      task,
+      error: '口令不对，请重新输入',
+      onOk: (pw: string) => {
+        closeModal()
+        startVerify(task, pw)
+      },
+    })
+  }
+}
+
+watch(lastJob, maybeRetryVerify, { immediate: true })
+
 async function startVerify(t: Task, password: string) {
   try {
-    await api.startVerify(t.destination, password)
+    const id = await api.startVerify(t.destination, password)
+    verifyJobs.set(id, t)
+    maybeRetryVerify(lastJob.value)
   } catch (e) {
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
@@ -147,7 +177,16 @@ function cancelRunning() {
       </div>
     </div>
 
-    <template v-if="tasks.length">
+    <div v-if="tasksError" class="card panel">
+      <div class="panel-title">任务文件读不出来</div>
+      <p class="error-text">{{ tasksError }}</p>
+      <p class="hint">任务文件可能已损坏，修复后再重试。</p>
+      <div class="form-actions end spaced-top">
+        <button type="button" class="btn secondary" @click="retryTasks">重试</button>
+      </div>
+    </div>
+
+    <template v-else-if="tasks.length">
       <div class="list-head">
         <h2>我的任务</h2>
         <div class="list-tools">
