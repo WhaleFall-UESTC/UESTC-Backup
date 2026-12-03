@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import HomePage from './pages/HomePage.vue'
 import EditorPage from './pages/EditorPage.vue'
 import RestorePage from './pages/RestorePage.vue'
@@ -7,6 +7,13 @@ import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
+import { initJobs, currentJob } from './store/jobs'
+import { loadTasks } from './store/tasks'
+import { currentPage } from './store/nav'
+import { notify } from './store/notices'
+import * as api from './api'
+import { ApiError } from './api'
+import { phaseLine, isIndeterminate, kindLabel } from './format'
 
 const navs = [
   { key: 'home', label: '首页', icon: 'home', page: HomePage },
@@ -19,15 +26,30 @@ const footNavs = [
   { key: 'about', label: '关于', icon: 'info', page: AboutPage },
 ] as const
 
-type PageKey = (typeof navs)[number]['key'] | (typeof footNavs)[number]['key']
 const allNavs = [...navs, ...footNavs]
-const current = ref<PageKey>('home')
 const collapsed = ref(false)
-const currentPage = computed(() => allNavs.find((n) => n.key === current.value)!.page)
+const currentPageComponent = computed(() => allNavs.find((n) => n.key === currentPage.value)!.page)
+
+const job = currentJob
+const jobPct = computed(() => {
+  const j = job.value
+  return j && j.total_files ? (j.done_files / j.total_files) * 100 : 0
+})
 
 function toggleCollapse() {
   collapsed.value = !collapsed.value
 }
+
+function cancelJob() {
+  const j = job.value
+  if (!j) return
+  api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
+}
+
+onMounted(() => {
+  initJobs()
+  loadTasks().catch((e: ApiError) => notify('fail', '任务列表读不出来', e.message))
+})
 </script>
 
 <template>
@@ -47,8 +69,8 @@ function toggleCollapse() {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: current === n.key }"
-          @click="current = n.key"
+          :class="{ active: currentPage === n.key }"
+          @click="currentPage = n.key"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -60,8 +82,8 @@ function toggleCollapse() {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: current === n.key }"
-          @click="current = n.key"
+          :class="{ active: currentPage === n.key }"
+          @click="currentPage = n.key"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -78,11 +100,27 @@ function toggleCollapse() {
         >
           <svg class="ico"><use href="#i-menu" /></svg>
         </button>
-        <div class="status-main"><span class="status-idle">没有正在运行的作业</span></div>
+        <div class="status-main">
+          <template v-if="job">
+            <div class="status-line">
+              <strong>{{ kindLabel(job.kind) }}{{ job.task ? `「${job.task}」` : '' }}</strong>
+              <span>–</span>
+              <span>{{ phaseLine(job) }}</span>
+            </div>
+            <div class="status-file path" :title="job.path">{{ job.path }}</div>
+          </template>
+          <span v-else class="status-idle">没有正在运行的作业</span>
+        </div>
+        <button v-if="job" type="button" class="btn sm secondary" @click="cancelJob">
+          <svg class="ico sm"><use href="#i-stop" /></svg>取消
+        </button>
+        <div v-if="job" class="bar" :class="{ indeterminate: isIndeterminate(job) }">
+          <div class="bar-fill" :style="{ width: jobPct + '%' }"></div>
+        </div>
       </header>
 
       <main class="content">
-        <component :is="currentPage" />
+        <component :is="currentPageComponent" />
       </main>
     </div>
   </div>

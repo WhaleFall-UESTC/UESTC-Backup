@@ -386,3 +386,59 @@ func TestSnapshotsListsAllJobs(t *testing.T) {
 		t.Errorf("Snapshots()[1] = %+v, want done job %s", snaps[1], second)
 	}
 }
+
+// 备份结果里的文件数只数普通文件：目录和符号链接也会进归档，但界面上说的文件数不包括它们
+func TestBackupResultCountsFilesOnly(t *testing.T) {
+	useTempConfig(t)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(src, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "sub", "b.txt"), []byte("data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Windows 上没开开发者模式时建不了符号链接；建不出来目录本身也够把节点数和文件数分开
+	if err := os.Symlink(filepath.Join(src, "a.txt"), filepath.Join(src, "link")); err != nil {
+		t.Log("symlink skipped:", err)
+	}
+
+	task := addBackupTask(t, "t", src, "")
+	id, err := StartBackup(task.Name, "")
+	if err != nil {
+		t.Fatalf("StartBackup() error = %v", err)
+	}
+	s := waitState(t, id)
+	if s.State != StateDone || s.Result == nil {
+		t.Fatalf("State = %q, Result = %+v, want done", s.State, s.Result)
+	}
+	if s.Result.Files != 2 {
+		t.Errorf("Result.Files = %d, want 2, only regular files count", s.Result.Files)
+	}
+}
+
+// 压缩、加密的阶段事件没有数量，不能把已累计的字节数冲掉；备份结果的 Bytes 是源数据量
+func TestBackupResultBytesSurvivePhaseEvents(t *testing.T) {
+	useTempConfig(t)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "a.bin"), make([]byte, 2048), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	task := tasks.Task{Name: "t", Source: src, Destination: filepath.Join(t.TempDir(), "t.dbkp"), Algorithm: "lz77"}
+	if err := AddTask(task); err != nil {
+		t.Fatalf("AddTask() error = %v", err)
+	}
+	id, err := StartBackup("t", "")
+	if err != nil {
+		t.Fatalf("StartBackup() error = %v", err)
+	}
+	s := waitState(t, id)
+	if s.State != StateDone || s.Result == nil {
+		t.Fatalf("State = %q, Result = %+v, want done", s.State, s.Result)
+	}
+	if s.Result.Bytes != 2048 {
+		t.Errorf("Result.Bytes = %d, want 2048", s.Result.Bytes)
+	}
+}

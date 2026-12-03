@@ -1,6 +1,129 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import * as api from '../api'
+import type { Task } from '../api'
+import { ApiError, ErrCode } from '../api'
+import { tasks, taskQuery } from '../store/tasks'
+import { currentPage } from '../store/nav'
+import { currentJob } from '../store/jobs'
+import { notify } from '../store/notices'
+import { openModal, closeModal } from '../store/modal'
+import TaskCard from '../components/TaskCard.vue'
+import TaskTable from '../components/TaskTable.vue'
+import PasswordDialog from '../components/PasswordDialog.vue'
+
+const homeView = ref<'list' | 'details'>('list')
+
+const shown = computed(() => {
+  const q = taskQuery.value.trim().toLowerCase()
+  if (!q) return tasks.value
+  return tasks.value.filter((t) => [t.name, t.source, t.destination].some((s) => s.toLowerCase().includes(q)))
+})
+
+function busyTip() {
+  notify('warn', '有作业正在进行', '等它结束再来。')
+}
+
+function askBackup(t: Task) {
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
+  if (t.encrypted) {
+    openModal(PasswordDialog, {
+      verb: '备份',
+      task: t,
+      onOk: (pw: string) => {
+        closeModal()
+        startBackup(t, pw)
+      },
+    })
+  } else {
+    startBackup(t, '')
+  }
+}
+
+async function startBackup(t: Task, password: string) {
+  try {
+    await api.startBackup(t.name, password)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
+      busyTip()
+    } else {
+      notify('fail', '备份失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
+    }
+  }
+}
+
+function cancelRunning() {
+  const j = currentJob.value
+  if (!j) return
+  api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
+}
+</script>
+
 <template>
   <section class="page">
-    <h2 class="page-title">首页</h2>
-    <p class="muted">任务列表还没有做，先占位</p>
+    <div class="entry-grid">
+      <div
+        class="card entry hoverable"
+        role="link"
+        tabindex="0"
+        @click="currentPage = 'editor'"
+        @keydown.enter="currentPage = 'editor'"
+      >
+        <span class="entry-icon violet"><svg class="ico"><use href="#i-archive" /></svg></span>
+        <span class="entry-text"><h2>备份</h2><p>把目录备份到指定的位置。</p></span>
+        <span class="btn sm primary"><svg class="ico sm"><use href="#i-plus" /></svg>创建</span>
+      </div>
+      <div
+        class="card entry hoverable"
+        role="link"
+        tabindex="0"
+        @click="currentPage = 'restore'"
+        @keydown.enter="currentPage = 'restore'"
+      >
+        <span class="entry-icon sky"><svg class="ico"><use href="#i-restore" /></svg></span>
+        <span class="entry-text"><h2>还原</h2><p>从任意一份归档里找回文件。</p></span>
+        <span class="btn sm secondary"><svg class="ico sm"><use href="#i-arrow-right" /></svg>开始</span>
+      </div>
+    </div>
+
+    <template v-if="tasks.length">
+      <div class="list-head">
+        <h2>我的任务</h2>
+        <div class="list-tools">
+          <div class="search">
+            <svg class="ico sm"><use href="#i-search" /></svg>
+            <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" />
+          </div>
+          <div class="segmented" role="group" aria-label="视图">
+            <button type="button" :class="{ active: homeView === 'list' }" @click="homeView = 'list'">
+              <svg class="ico sm"><use href="#i-rows" /></svg>列表
+            </button>
+            <button type="button" :class="{ active: homeView === 'details' }" @click="homeView = 'details'">
+              <svg class="ico sm"><use href="#i-list" /></svg>详情
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <div v-else-if="shown.length" class="tasks">
+        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
+      </div>
+      <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
+    </template>
+
+    <div v-else class="card fallback">
+      <div class="empty-icon"><svg class="ico"><use href="#i-archive" /></svg></div>
+      <div>
+        <h3>还没有任务</h3>
+        <p>先建一个，告诉它备份哪个目录、归档放在哪。</p>
+      </div>
+      <span class="btn primary" role="link" tabindex="0" @click="currentPage = 'editor'">
+        <svg class="ico sm"><use href="#i-plus" /></svg>新建一个
+      </span>
+    </div>
   </section>
 </template>

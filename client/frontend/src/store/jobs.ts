@@ -1,0 +1,73 @@
+import { ref } from 'vue'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
+import * as api from '../api'
+import type { Snapshot } from '../api'
+import { fmtSize, fmtDur, kindLabel } from '../format'
+import { recordRun } from './tasks'
+import { notify } from './notices'
+
+// 同一时间只有一个作业，current 是它的最新快照；结束的那一帧交给记录和通知，然后清掉
+export const currentJob = ref<Snapshot | null>(null)
+
+function apply(s: Snapshot) {
+  if (s.state === 'running') {
+    currentJob.value = s
+    return
+  }
+  currentJob.value = null
+  recordFinished(s)
+  announce(s)
+}
+
+// 备份的结果记到任务名下，首页的状态药丸用它；校验和还原没有对应的任务。
+// Go 的 nil 切片过 JSON 是 null，skips 要兜一层；取消的作业没有 Result，单独记状态
+function recordFinished(s: Snapshot) {
+  if (s.kind !== 'backup' || !s.task) return
+  if (s.state === 'cancelled') {
+    recordRun(s.task, { state: 'cancel', at: Date.now() })
+    return
+  }
+  const r = s.result
+  if (!r) return
+  const skips = (r.skips ?? []).map((k) => ({ path: k.path, reason: k.reason }))
+  recordRun(s.task, {
+    state: r.code === 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
+    at: Date.now(),
+    durationNs: r.duration,
+    error: r.code === 0 ? undefined : r.message,
+    skips,
+  })
+}
+
+// 结束的通知。失败正文是引擎的错误原文，翻成中文是后面单独的 PR
+function announce(s: Snapshot) {
+  const kind = kindLabel(s.kind)
+  const r = s.result
+  if (s.state === 'cancelled') {
+    notify('cancel', `${kind}已取消`, `已取消「${s.task}」的${kind}，没有留下半截归档。`)
+    return
+  }
+  if (!r) return
+  if (r.code !== 0) {
+    notify('fail', `${kind}失败`, `「${s.task}」：${r.message}`)
+  } else if (r.skipped > 0) {
+    notify('warn', '备份完成，有跳过', `「${s.task}」跳过了 ${r.skipped} 个文件。`, r.skips)
+  } else {
+    notify('ok', s.kind === 'backup' ? '备份完成' : '校验通过', `「${s.task}」：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
+  }
+}
+
+let inited = false
+
+// 订阅作业事件并恢复进行中的作业，App 挂载时调用一次
+export function initJobs() {
+  if (inited) return
+  inited = true
+  EventsOn('job:progress', (s: Snapshot) => apply(s))
+  EventsOn('job:finished', (s: Snapshot) => apply(s))
+  api.getJobs().then((snaps) => {
+    // 恢复查询和事件在赛跑，已经有更新的快照就别盖掉
+    if (currentJob.value) return
+    currentJob.value = snaps.find((s) => s.state === 'running') ?? null
+  })
+}

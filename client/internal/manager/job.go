@@ -138,17 +138,30 @@ func StartBackup(name, password string) (string, error) {
 	})
 }
 
-// runBackup 扫描源目录并打包，扫描和打包跳过的节点都记进结果，和命令行退 9 用的是同一份
+// runBackup 扫描源目录并打包，扫描和打包跳过的节点都记进结果，和命令行退 9 用的是同一份。
+// 结果里的文件数只数普通文件：目录和符号链接也会进归档，但界面上说的文件数不包括它们
 func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, password string, emit func(backup.Progress)) (*Result, error) {
 	entries, scanSkips, err := backup.Scan(t.Source)
 	if err != nil {
 		return nil, err
 	}
+	files := 0
+	for _, e := range entries {
+		if e.Kind == backup.KindFile {
+			files++
+		}
+	}
 	var last backup.Progress
+	// 压缩、加密的阶段事件不带数量，别把已累计的进度冲掉
 	opts := backup.PackOptions{
 		Algorithm: algo,
 		Password:  password,
-		Progress:  func(p backup.Progress) { last = p; emit(p) },
+		Progress: func(p backup.Progress) {
+			if p.TotalFiles > 0 {
+				last = p
+			}
+			emit(p)
+		},
 	}
 	packSkips, err := backup.Pack(ctx, t.Destination, t.Source, entries, opts)
 	if err != nil {
@@ -156,7 +169,7 @@ func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, passwor
 	}
 	skips := append(scanSkips, packSkips...)
 	res := &Result{
-		Files:   len(entries) - len(packSkips),
+		Files:   files - len(packSkips),
 		Skipped: len(skips),
 		Skips:   skipInfos(skips),
 		Bytes:   last.DoneBytes,
