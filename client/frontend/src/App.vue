@@ -5,10 +5,13 @@ import EditorPage from './pages/EditorPage.vue'
 import RestorePage from './pages/RestorePage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
+import HistoryPage from './pages/HistoryPage.vue'
+import DeletePage from './pages/DeletePage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
 import { loadTasks, taskByName } from './store/tasks'
+import { loadHistory } from './store/history'
 import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
@@ -28,7 +31,11 @@ const footNavs = [
 
 const allNavs = [...navs, ...footNavs]
 const collapsed = ref(false)
-const currentPageComponent = computed(() => allNavs.find((n) => n.key === currentPage.value)!.page)
+const currentPageComponent = computed(() => {
+  if (currentPage.value === 'history') return HistoryPage
+  if (currentPage.value === 'delete') return DeletePage
+  return allNavs.find((n) => n.key === currentPage.value)!.page
+})
 
 const job = currentJob
 const jobPct = computed(() => {
@@ -67,6 +74,7 @@ function cancelJob() {
 onMounted(() => {
   initJobs()
   loadTasks().catch((e: ApiError) => notify('fail', '任务列表读不出来', e.message))
+  loadHistory().catch((e: ApiError) => notify('fail', '运行记录读不出来', e.message))
 })
 </script>
 

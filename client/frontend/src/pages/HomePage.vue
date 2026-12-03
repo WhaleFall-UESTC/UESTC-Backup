@@ -4,13 +4,14 @@ import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
-import { currentPage, openEditor } from '../store/nav'
+import { currentPage, openDeleteTask, openEditor, openTaskHistory } from '../store/nav'
 import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
 import TaskCard from '../components/TaskCard.vue'
 import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
+import TaskActionsDialog from '../components/TaskActionsDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
 
@@ -53,6 +54,63 @@ async function startBackup(t: Task, password: string) {
       notify('fail', '备份失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
     }
   }
+}
+
+function askVerify(t: Task) {
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
+  if (t.encrypted) {
+    openModal(PasswordDialog, {
+      verb: '校验',
+      task: t,
+      onOk: (pw: string) => {
+        closeModal()
+        startVerify(t, pw)
+      },
+    })
+  } else {
+    startVerify(t, '')
+  }
+}
+
+async function startVerify(t: Task, password: string) {
+  try {
+    await api.startVerify(t.destination, password)
+  } catch (e) {
+    if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
+      busyTip()
+    } else {
+      notify('fail', '校验失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
+    }
+  }
+}
+
+function askMore(t: Task) {
+  openModal(
+    TaskActionsDialog,
+    {
+      task: t,
+      onRestore: () => {
+        closeModal()
+        currentPage.value = 'restore'
+      },
+      onDelete: () => {
+        closeModal()
+        openDeleteTask(t.id)
+      },
+      onVerify: () => {
+        closeModal()
+        askVerify(t)
+      },
+      onHistory: () => {
+        closeModal()
+        openTaskHistory(t.id)
+      },
+    },
+    true,
+  )
 }
 
 function cancelRunning() {
@@ -114,9 +172,10 @@ function cancelRunning() {
         @backup="askBackup"
         @cancel="cancelRunning"
         @edit="(t: Task) => openEditor(t.name)"
+        @more="askMore"
       />
       <div v-else-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @edit="openEditor(t.name)" />
+        <TaskCard v-for="t in shown" :key="t.id" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @edit="openEditor(t.name)" @more="askMore(t)" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>

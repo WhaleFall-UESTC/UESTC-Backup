@@ -6,11 +6,17 @@ import {manager} from '../models';
 
 export function AddTask(arg1:tasks.Task):Promise<main.Reply>;
 
+export function BrowseArchive(arg1:string,arg2:string):Promise<main.RecordsReply>;
+
 export function CancelJob(arg1:string):Promise<main.Reply>;
 
 export function DeleteTask(arg1:string):Promise<main.Reply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
+
+export function InspectArchive(arg1:string):Promise<main.ArchiveInfoReply>;
+
+export function ListHistory():Promise<main.HistoryReply>;
 
 export function ListTasks():Promise<main.TasksReply>;
 
