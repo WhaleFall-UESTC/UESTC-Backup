@@ -20,7 +20,7 @@ func TestHistoryRecordsAllJobKinds(t *testing.T) {
 	mustStartDone(t, id, err)
 	id, err = StartVerify(task.Destination, "")
 	mustStartDone(t, id, err)
-	id, err = StartRestore(task.Destination, t.TempDir(), "", backup.ConflictFail)
+	id, err = StartRestore(task.Destination, t.TempDir(), "", backup.ConflictFail, nil)
 	mustStartDone(t, id, err)
 
 	runs := mustListHistory(t)

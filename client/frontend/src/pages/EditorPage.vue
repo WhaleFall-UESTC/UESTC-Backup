@@ -1,6 +1,351 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { currentPage, editingName } from '../store/nav'
+import { loadTasks, taskByName, tasks } from '../store/tasks'
+import { notify } from '../store/notices'
+import * as api from '../api'
+import type { Task } from '../api'
+
+const tabs = [
+  { key: 'basic', label: '基本' },
+  { key: 'source', label: '源' },
+  { key: 'target', label: '目标' },
+  { key: 'schedule', label: '计划' },
+  { key: 'options', label: '选项' },
+] as const
+
+type TabKey = (typeof tabs)[number]['key']
+
+const index = ref(0)
+const tab = computed(() => tabs[index.value])
+const last = computed(() => index.value === tabs.length - 1)
+
+const name = ref('')
+const algo = ref<'none' | 'lz77' | 'huffman'>('lz77')
+const encrypted = ref(false)
+const source = ref('')
+const destDir = ref('')
+const destFile = ref('')
+
+// 编辑已有任务时是原任务，新建时是 null
+const editing = ref<Task | null>(null)
+
+const baseName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
+
+// 归档全路径，文件名留空用“源目录名.dbkp”
+const dest = computed(() => {
+  const dir = destDir.value.trim()
+  if (!dir) return ''
+  const base = destFile.value.trim() || (source.value.trim() ? `${baseName(source.value.trim())}.dbkp` : '')
+  return base ? `${dir.replace(/\//g, '\\').replace(/\\+$/, '')}\\${base}` : dir
+})
+
+// Windows 路径不分大小写，斜杠统一、尾部分隔符去掉再比前缀
+const inside = (dst: string, src: string) => {
+  const normalize = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+  return normalize(dst).startsWith(`${normalize(src)}\\`)
+}
+
+async function browse(key: 'source' | 'dir') {
+  const title = key === 'source' ? '选择源目录' : '选择归档的保存位置'
+  const dir = await api.pickFolder(title)
+  if (!dir) return
+  if (key === 'source') source.value = dir
+  else destDir.value = dir
+  checkPath(key)
+}
+
+// 字段后面跟的错误，改输入就收掉
+const errors = ref<Record<string, string>>({})
+const saveError = ref('')
+
+function clearError(key: string) {
+  delete errors.value[key]
+}
+
+function clearErrors() {
+  errors.value = {}
+  saveError.value = ''
+}
+
+function setError(key: string, msg: string): false {
+  errors.value[key] = msg
+  return false
+}
+
+// cross 是“归档不能落在源目录里面”这条交叉校验，继续时也查
+function validate(key: TabKey, cross = true): boolean {
+  const src = source.value.trim()
+  const dst = dest.value
+  if (key === 'basic') {
+    if (!name.value.trim()) return setError('name', '请填写任务名称')
+    if (tasks.value.some((t) => t.name !== editing.value?.name && t.name === name.value.trim()))
+      return setError('name', '已有同名的任务')
+  }
+  if (key === 'source') {
+    if (!src) return setError('source', '请选择源目录')
+    if (cross && dst && inside(dst, src)) return setError('source', `归档 ${dst} 在源目录里面，换一个位置`)
+  }
+  if (key === 'target') {
+    if (!destDir.value.trim()) return setError('destDir', '请选择归档的保存位置')
+    if (cross && src && inside(dst, src)) return setError('destDir', '归档在源目录里面，换一个位置')
+  }
+  return true
+}
+
+function checkPath(key: 'source' | 'dir') {
+  const field = key === 'source' ? 'source' : 'destDir'
+  const other = key === 'source' ? 'destDir' : 'source'
+  const touched = !!errors.value[field] || !!errors.value[other]
+  clearError(field)
+  clearError(other)
+  saveError.value = ''
+  const value = key === 'source' ? source.value : destDir.value
+  if (value.trim() || touched) validate(key === 'source' ? 'source' : 'target')
+}
+
+// 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
+async function save() {
+  const bad = tabs.findIndex((t) => !validate(t.key, false))
+  if (bad >= 0) {
+    clearErrors()
+    index.value = bad
+    validate(tabs[bad].key)
+    return
+  }
+  const t: Task = {
+    id: editing.value?.id ?? '',
+    name: name.value.trim(),
+    source: source.value.trim(),
+    destination: dest.value,
+    algorithm: algo.value,
+    encrypted: encrypted.value,
+  }
+  try {
+    if (editing.value) await api.saveTask(editing.value.name, t)
+    else await api.addTask(t)
+  } catch (e) {
+    saveError.value = e instanceof Error ? e.message : String(e)
+    return
+  }
+  await loadTasks()
+  notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
+  currentPage.value = 'home'
+}
+
+function goTo(k: number) {
+  clearErrors()
+  index.value = k
+}
+
+function prev() {
+  clearErrors()
+  if (index.value === 0) currentPage.value = 'home'
+  else index.value--
+}
+
+function next() {
+  clearErrors()
+  if (!validate(tab.value.key)) return
+  if (last.value) save()
+  else index.value++
+}
+
+// 输入框里按回车等于点继续，输入法选字的回车不算
+function onKeydown(e: KeyboardEvent) {
+  const el = e.target
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
+  if (!(el instanceof HTMLInputElement) || el.type !== 'text' || el.readOnly) return
+  e.preventDefault()
+  next()
+}
+
+const title = computed(() => (editing.value ? `正在编辑：${editing.value.name}` : '新建任务'))
+
+// openEditor 带了任务名就回填；任务不在了回首页
+onMounted(() => {
+  if (!editingName.value) return
+  const t = taskByName(editingName.value)
+  if (!t) {
+    notify('fail', '找不到任务', `「${editingName.value}」`)
+    currentPage.value = 'home'
+    return
+  }
+  editing.value = t
+  name.value = t.name
+  algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
+  encrypted.value = t.encrypted
+  source.value = t.source
+  // 归档路径拆回文件夹和文件名两个框
+  const i = Math.max(t.destination.lastIndexOf('\\'), t.destination.lastIndexOf('/'))
+  if (i > 0) {
+    destDir.value = t.destination.slice(0, i)
+    destFile.value = t.destination.slice(i + 1)
+  } else {
+    destFile.value = t.destination
+  }
+})
+</script>
+
 <template>
   <section class="page">
-    <h2 class="page-title">新建任务</h2>
-    <p class="muted">编辑页还没有做，先占位</p>
+    <header class="editor-header">
+      <div class="editor-head">
+        <p>{{ title }}</p>
+        <button v-if="editing" type="button" class="btn sm primary" @click="save">
+          <svg class="ico sm"><use href="#i-save" /></svg>保存更改
+        </button>
+      </div>
+      <ol class="stepper">
+        <li v-for="(t, k) in tabs" :key="t.key" :class="{ done: k < index, current: k === index }">
+          <button type="button" class="step" @click="goTo(k)">
+            <span class="node">
+              <svg v-if="k < index" class="ico sm"><use href="#i-check" /></svg>
+              <template v-else>{{ k + 1 }}</template>
+            </span>
+            <span class="lbl">{{ t.label }}</span>
+          </button>
+        </li>
+      </ol>
+    </header>
+
+    <div v-show="saveError" class="editor-body">
+      <div class="alert tone-fail">
+        <svg class="ico"><use href="#i-x-circle" /></svg>
+        <div>{{ saveError }}</div>
+      </div>
+    </div>
+
+    <form autocomplete="off" @submit.prevent @keydown="onKeydown">
+      <section v-show="tab.key === 'basic'" class="editor-body">
+        <h2 class="page-title">基本设置</h2>
+        <div v-show="encrypted" class="alert tone-info">
+          <svg class="ico"><use href="#i-lock" /></svg>
+          <div>归档会加密。口令在每次运行时输入，任务里不保存。</div>
+        </div>
+        <div class="form">
+          <div class="form-row">
+            <label for="ed-name">任务名称<sup>*</sup></label>
+            <div class="field">
+              <input
+                id="ed-name"
+                v-model="name"
+                class="input"
+                :class="{ invalid: !!errors.name }"
+                placeholder="例如：我的文档"
+                @input="clearError('name')"
+              />
+              <span v-show="errors.name" class="field-error">{{ errors.name }}</span>
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-label">压缩算法</span>
+            <div class="segmented pill">
+              <label><input v-model="algo" type="radio" value="none" />不压缩</label>
+              <label><input v-model="algo" type="radio" value="lz77" />LZ77</label>
+              <label><input v-model="algo" type="radio" value="huffman" />Huffman</label>
+            </div>
+          </div>
+          <div class="form-row">
+            <span class="form-label">加密</span>
+            <label class="check-row top"><input v-model="encrypted" type="checkbox" />归档加密</label>
+          </div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'source'" class="editor-body wide">
+        <h2 class="page-title">源数据</h2>
+        <div class="editor-cols">
+          <div class="card panel">
+            <div class="panel-title">文件夹路径</div>
+            <p class="panel-desc">这个目录下的全部内容都会被备份。</p>
+            <div class="field">
+              <div class="input-group">
+                <input
+                  v-model="source"
+                  class="input"
+                  :class="{ invalid: !!errors.source }"
+                  placeholder="D:\docs"
+                  @input="checkPath('source')"
+                />
+                <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
+              </div>
+              <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
+            </div>
+          </div>
+          <div class="card panel">
+            <div class="panel-title">排除</div>
+            <p class="panel-desc">挑出不想备份的文件。</p>
+            <p class="hint">筛选规则还没有做，现在备份整个目录。</p>
+          </div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'target'" class="editor-body">
+        <h2 class="page-title">目标</h2>
+        <div class="card">
+          <div class="dest-head">
+            <span class="dest-ico"><svg class="ico"><use href="#i-folder" /></svg></span>
+            <div class="path">
+              <div class="dest-type">本地文件夹</div>
+              <div class="dest-path">{{ dest || '还没有选位置' }}</div>
+            </div>
+          </div>
+          <div class="card-body form">
+            <div class="form-row">
+              <label for="ed-dir">文件夹</label>
+              <div class="field">
+                <div class="input-group">
+                  <input
+                    id="ed-dir"
+                    v-model="destDir"
+                    class="input"
+                    :class="{ invalid: !!errors.destDir }"
+                    placeholder="E:\bak"
+                    @input="checkPath('dir')"
+                  />
+                  <button type="button" class="btn secondary" @click="browse('dir')">浏览…</button>
+                </div>
+                <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="ed-file">文件名</label>
+              <div class="field">
+                <input id="ed-file" v-model="destFile" class="input" placeholder="留空就用“源目录名.dbkp”" />
+                <span class="hint">每次备份都会覆盖这个归档，旧的那份不保留。</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'schedule'" class="editor-body">
+        <h2 class="page-title">计划</h2>
+        <div class="card panel">
+          <div class="panel-title">自动运行</div>
+          <p class="hint">定时备份还没有做。任务建好以后，在首页点“立即备份”。</p>
+          <div class="schedule-summary"><span>任务不会自动运行。</span><span>每次备份都覆盖同一份归档。</span></div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'options'" class="editor-body">
+        <h2 class="page-title">选项</h2>
+        <div class="card panel">
+          <div class="panel-title">保留策略</div>
+          <p class="hint">保留策略还没有做。现在每次备份都覆盖同一个归档，没有历史版本可以淘汰。</p>
+        </div>
+      </section>
+    </form>
+
+    <div class="editor-foot">
+      <button type="button" class="btn secondary" @click="prev">
+        <svg class="ico sm"><use href="#i-arrow-left" /></svg>{{ index === 0 ? '返回' : '上一步' }}
+      </button>
+      <button type="button" class="btn primary" @click="next">
+        <template v-if="last"><svg class="ico sm"><use href="#i-save" /></svg>{{ editing ? '保存更改' : '保存' }}</template>
+        <template v-else>继续<svg class="ico sm"><use href="#i-arrow-right" /></svg></template>
+      </button>
+    </div>
   </section>
 </template>

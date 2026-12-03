@@ -9,9 +9,9 @@ import HistoryPage from './pages/HistoryPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
-import { loadTasks } from './store/tasks'
+import { loadTasks, taskByName } from './store/tasks'
 import { loadHistory } from './store/history'
-import { currentPage } from './store/nav'
+import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
 import { ApiError } from './api'
@@ -40,9 +40,27 @@ const jobPct = computed(() => {
   const j = job.value
   return j && j.total_files ? (j.done_files / j.total_files) * 100 : 0
 })
+const jobTask = computed(() => (job.value?.kind === 'backup' ? taskByName(job.value.task) : undefined))
+const jobDetail = computed(() => {
+  const j = job.value
+  if (!j) return ''
+  if (j.path) return j.path
+  if (!isIndeterminate(j)) return ''
+  const t = jobTask.value
+  if (!t) return '正在准备归档…'
+  const phases = ['打包', ...(t.algorithm === 'none' ? [] : ['压缩']), ...(t.encrypted ? ['加密'] : [])]
+  const step = phases.indexOf(j.phase) + 1
+  return `${step ? `第 ${step}/${phases.length} 步 · ` : ''}归档：${t.destination}`
+})
 
 function toggleCollapse() {
   collapsed.value = !collapsed.value
+}
+
+// 新建任务走 openEditor，已经停在编辑页时再点也能重开成空表单
+function go(key: PageKey) {
+  if (key === 'editor') openEditor()
+  else currentPage.value = key
 }
 
 function cancelJob() {
@@ -75,8 +93,8 @@ onMounted(() => {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: currentPage === n.key }"
-          @click="currentPage = n.key"
+          :class="{ active: currentPage === n.key && !(currentPage === 'editor' && editingName) }"
+          @click="go(n.key)"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -89,7 +107,7 @@ onMounted(() => {
           type="button"
           class="nav-item"
           :class="{ active: currentPage === n.key }"
-          @click="currentPage = n.key"
+          @click="go(n.key)"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -113,7 +131,7 @@ onMounted(() => {
               <span>–</span>
               <span>{{ phaseLine(job) }}</span>
             </div>
-            <div class="status-file path" :title="job.path">{{ job.path }}</div>
+            <div class="status-file path" :title="jobDetail">{{ jobDetail }}</div>
           </template>
           <span v-else class="status-idle">没有正在运行的作业</span>
         </div>
@@ -126,7 +144,7 @@ onMounted(() => {
       </header>
 
       <main class="content">
-        <component :is="currentPageComponent" />
+        <component :is="currentPageComponent" :key="editorSeq" />
       </main>
     </div>
   </div>

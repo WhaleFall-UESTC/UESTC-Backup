@@ -30,17 +30,20 @@ const maxRenameTries = 1000
 
 func (c Conflict) known() bool { return c <= ConflictRename }
 
-// UnpackOptions 是还原的可选参数
+// UnpackOptions 是还原的可选参数。Only 为空时还原整份归档
 type UnpackOptions struct {
 	Conflict Conflict
+	Only     []string
 	Progress func(Progress)
 }
 
 // UnpackResult 是还原的结果
 type UnpackResult struct {
-	Restored int
-	Skipped  int
-	Renamed  int
+	Restored    int
+	Skipped     int
+	Renamed     int
+	Bytes       int64
+	Unsupported []string
 }
 
 // Unpack 把归档还原到 dst。ConflictFail 时 dst 非空就拒绝
@@ -73,7 +76,7 @@ func Unpack(ctx context.Context, archive, dst, password string, opts UnpackOptio
 	}
 
 	r := &restorer{
-		a: a, archive: archive, dst: dst, conflict: opts.Conflict,
+		a: a, archive: archive, dst: dst, conflict: opts.Conflict, only: opts.Only,
 		dirs: map[string]bool{filepath.Clean(dst): true},
 	}
 	if err := r.all(ctx, stats, opts.Progress); err != nil {
@@ -89,12 +92,13 @@ type restorer struct {
 	archive  string
 	dst      string
 	conflict Conflict
+	only     []string
 	result   UnpackResult
 	created  []string        // 这次新建的路径，出错时删掉
 	dirs     map[string]bool // 确认过是普通目录的路径，只往这些目录里写
 }
 
-// all 按顺序还原全部记录，每处理完一个文件发一次进度
+// all 按顺序处理全部记录，没选中的文件也要读掉数据区，每处理完一个文件发一次进度
 func (r *restorer) all(ctx context.Context, stats Stats, progress func(Progress)) error {
 	var doneFiles int
 	var doneBytes int64
@@ -102,8 +106,17 @@ func (r *restorer) all(ctx context.Context, stats Stats, progress func(Progress)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := r.record(rec); err != nil {
+		if err := r.validateRecord(rec); err != nil {
 			return err
+		}
+		if r.selected(rec.Path) {
+			if err := r.record(rec); err != nil {
+				return err
+			}
+		} else if rec.Kind == KindFile {
+			if err := r.a.skipData(rec); err != nil {
+				return err
+			}
 		}
 		if rec.Kind != KindFile {
 			return nil
@@ -117,6 +130,19 @@ func (r *restorer) all(ctx context.Context, stats Stats, progress func(Progress)
 	})
 }
 
+// selected 判断一条记录是否被 Only 选中；空选择表示整份归档
+func (r *restorer) selected(name string) bool {
+	if len(r.only) == 0 {
+		return true
+	}
+	for _, only := range r.only {
+		if name == only || strings.HasPrefix(name, only+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // undo 删掉这次写出来的东西，后写的先删
 func (r *restorer) undo() {
 	for i := len(r.created) - 1; i >= 0; i-- {
@@ -124,11 +150,21 @@ func (r *restorer) undo() {
 	}
 }
 
-// record 按一条记录在 dst 里建出目录或文件，符号链接跳过。
-func (r *restorer) record(rec Record) error {
+// validateRecord 检查记录路径和类型，没选中的记录也不能绕过归档校验
+func (r *restorer) validateRecord(rec Record) error {
 	if !filepath.IsLocal(rec.Path) {
 		return errs.Newf(errs.Corrupted, "path %q is not local", rec.Path).At(r.archive)
 	}
+	switch rec.Kind {
+	case KindFile, KindDir, KindSymlink:
+		return nil
+	default:
+		return errs.Newf(errs.Corrupted, "record kind %d", rec.Kind).At(r.archive)
+	}
+}
+
+// record 按一条记录在 dst 里建出目录或文件，符号链接记进未支持清单
+func (r *restorer) record(rec Record) error {
 	target := filepath.Join(r.dst, filepath.FromSlash(rec.Path))
 	switch rec.Kind {
 	case KindDir:
@@ -137,9 +173,10 @@ func (r *restorer) record(rec Record) error {
 		return r.writeFile(target, rec)
 	case KindSymlink:
 		// 留到“文件类型支持”，要先给 Entry 加链接目标
+		r.result.Unsupported = append(r.result.Unsupported, rec.Path)
 		return nil
 	}
-	return errs.Newf(errs.Corrupted, "record kind %d", rec.Kind).At(r.archive)
+	return nil
 }
 
 // ensureDir 确认 dir 和它的上级都是普通目录，缺的逐级建出来并记进 created
@@ -224,6 +261,7 @@ func (r *restorer) writeFile(target string, rec Record) error {
 		return werr
 	}
 	r.result.Restored++
+	r.result.Bytes += rec.Size
 	return nil
 }
 

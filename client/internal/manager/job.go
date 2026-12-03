@@ -111,8 +111,7 @@ var taskAlgorithms = map[string]backup.Algorithm{
 	"huffman": backup.AlgorithmHuffman,
 }
 
-// StartBackup 起一个备份作业并返回作业号。任务按名字从任务文件里取，
-// 不存在、校验不过或加密任务没给口令当场报错
+// StartBackup 起备份作业并返回作业号；任务不存在、校验不过或加密任务没给口令时当场报错
 func StartBackup(name, password string) (string, error) {
 	list, err := ListTasks()
 	if err != nil {
@@ -200,19 +199,22 @@ func StartVerify(archive, password string) (string, error) {
 	})
 }
 
-// StartRestore 起一个整份还原的作业并返回作业号，conflict 是遇到已有文件的处理办法
-func StartRestore(archive, dst, password string, conflict backup.Conflict) (string, error) {
+// StartRestore 起一个还原作业并返回作业号，conflict 是遇到已有文件的处理办法，only 为空时还原整份归档
+func StartRestore(archive, dst, password string, conflict backup.Conflict, only []string) (string, error) {
 	return start(jobSpec{kind: KindRestore, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		var last backup.Progress
 		opts := backup.UnpackOptions{
 			Conflict: conflict,
-			Progress: func(p backup.Progress) { last = p; emit(p) },
+			Only:     only,
+			Progress: emit,
 		}
 		r, err := backup.Unpack(ctx, archive, dst, password, opts)
 		if err != nil {
 			return nil, err
 		}
-		return &Result{Files: r.Restored, Renamed: r.Renamed, Skipped: r.Skipped, Bytes: last.DoneBytes}, nil
+		return &Result{
+			Files: r.Restored, Renamed: r.Renamed, Skipped: r.Skipped,
+			Bytes: r.Bytes, Unsupported: r.Unsupported,
+		}, nil
 	})
 }
 
@@ -236,8 +238,7 @@ type jobSpec struct {
 	archive string
 }
 
-// start 登记一个作业并让它在自己的 goroutine 里跑，返回作业号。
-// 同一时间只跑一个作业：归档被读着的时候，Windows 上备份最后一步的改名覆盖会失败
+// start 登记作业并异步运行，返回作业号；同一时间只跑一个，避免 Windows 覆盖正在读取的归档
 func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progress)) (*Result, error)) (string, error) {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()

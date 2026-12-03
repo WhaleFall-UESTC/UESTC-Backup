@@ -863,6 +863,20 @@ textarea {
   color: var(--g600);
 }
 
+.input-group {
+  display: flex;
+  gap: 8px;
+}
+
+.input-group .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-group .btn {
+  flex: none;
+}
+
 .hint {
   font-size: 12px;
   line-height: 16px;
@@ -889,6 +903,89 @@ textarea {
 
 .search .input {
   padding-left: 40px;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.form-row > label,
+.form-label {
+  padding-top: 9px;
+  font-weight: 500;
+  color: var(--g700);
+}
+
+sup {
+  padding: 0 2px;
+  color: var(--fail);
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-weight: 500;
+  color: var(--g700);
+  cursor: pointer;
+}
+
+.check-row.top {
+  padding-top: 8px;
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+  border: 1.5px solid var(--g300);
+  border-radius: 4px;
+  background-color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+input[type="radio"]:checked {
+  border: 5px solid var(--violet);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  background-color: var(--violet);
+  border-color: var(--violet);
+}
+
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px;
+}
+
+input[type="checkbox"]:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'%3E%3Cline x1='6' y1='12' x2='18' y2='12'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 12px;
 }
 
 /* 首页 */
@@ -1217,6 +1314,86 @@ td:last-child {
   border-radius: 6px;
 }
 
+/* 步骤条。编辑页和还原流程都拿它当页签，点得动 */
+.stepper {
+  display: flex;
+}
+
+.stepper li {
+  position: relative;
+  flex: 1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--g500);
+}
+
+.stepper li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 13px;
+  left: calc(50% + 18px);
+  right: calc(-50% + 18px);
+  height: 2px;
+  background: var(--g200);
+}
+
+.stepper li.done:not(:last-child)::after {
+  background: var(--violet);
+}
+
+.stepper .step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stepper .node {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--g200);
+  border-radius: 50%;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.stepper .step:hover .node {
+  border-color: var(--violet);
+}
+
+.stepper li.done .node {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: #fff;
+}
+
+.stepper li.current .node {
+  border-color: var(--violet);
+  color: var(--violet);
+  box-shadow: 0 0 0 4px var(--violet-bg);
+}
+
+.stepper li.done,
+.stepper li.current {
+  color: var(--g900);
+}
+
+.stepper li.current .lbl {
+  font-weight: 600;
+}
+
 /* 详情视图的表格，操作一列固定在右边 */
 .details th,
 .details td {
@@ -1437,6 +1614,118 @@ td:last-child {
   flex: 1;
   min-width: 0;
   word-break: break-all;
+}
+
+/* 编辑页：新建任务和编辑任务共用 */
+.editor-header {
+  margin-bottom: 28px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.editor-head p {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.editor-body,
+.editor-foot,
+.flow-body,
+.flow-foot {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.editor-body.wide,
+.editor-foot.wide,
+.flow-body.wide,
+.flow-foot.wide {
+  max-width: 1000px;
+}
+
+.editor-foot {
+  padding-top: 32px;
+}
+
+.editor-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.panel .field {
+  margin-top: 16px;
+}
+
+.panel > .hint {
+  display: block;
+  margin-top: 8px;
+}
+
+.dest-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--g100);
+}
+
+.dest-ico {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--sky-bg);
+  color: var(--sky);
+  display: grid;
+  place-items: center;
+}
+
+.dest-type {
+  font-weight: 700;
+}
+
+.dest-path {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--g500);
+}
+
+.editor-body > * + *,
+.flow-body > * + * {
+  margin-top: 20px;
+}
+
+.panel-title + .hint,
+.panel-title + .choice-stack,
+.panel-title + .schedule-summary {
+  margin-top: 12px;
+}
+
+.schedule-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--g100);
+  border-radius: 8px;
+  background: var(--g50);
+  font-size: 13px;
 }
 
 /* 窗口比 960 还窄时，并排的几块改成上下叠放 */

@@ -237,7 +237,7 @@ func TestRestoreJobRestoresWholeArchive(t *testing.T) {
 	}
 
 	dst := t.TempDir()
-	id, err := StartRestore(task.Destination, dst, "", backup.ConflictFail)
+	id, err := StartRestore(task.Destination, dst, "", backup.ConflictFail, nil)
 	if err != nil {
 		t.Fatalf("StartRestore() error = %v", err)
 	}
@@ -270,7 +270,7 @@ func TestSecondJobRejectedWhileRunning(t *testing.T) {
 	if _, err := StartVerify(task.Destination, ""); !errors.Is(err, errs.ErrJobBusy) {
 		t.Errorf("StartVerify while running: error = %v, want errs.ErrJobBusy", err)
 	}
-	if _, err := StartRestore(task.Destination, t.TempDir(), "", backup.ConflictSkip); !errors.Is(err, errs.ErrJobBusy) {
+	if _, err := StartRestore(task.Destination, t.TempDir(), "", backup.ConflictSkip, nil); !errors.Is(err, errs.ErrJobBusy) {
 		t.Errorf("StartRestore while running: error = %v, want errs.ErrJobBusy", err)
 	}
 

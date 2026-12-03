@@ -54,6 +54,21 @@ export async function cancelJob(id: string): Promise<void> {
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
+export async function addTask(task: Task): Promise<void> {
+  const r = await app.AddTask(task)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
+export async function saveTask(name: string, task: Task): Promise<void> {
+  const r = await app.SaveTask(name, task)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
+// 目录选择框，用户取消时是空串
+export function pickFolder(title: string): Promise<string> {
+  return app.PickFolder(title)
+}
+
 export function getJobs(): Promise<Snapshot[]> {
   return app.GetJobs()
 }

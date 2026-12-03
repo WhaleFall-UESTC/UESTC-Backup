@@ -7,7 +7,7 @@ import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
-defineEmits<{ backup: [Task]; cancel: []; history: [Task] }>()
+defineEmits<{ backup: [Task]; cancel: []; edit: [Task]; history: [Task] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
 
@@ -59,7 +59,7 @@ const rows = computed<Row[]>(() =>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="r in rows" :key="r.task.name" :class="{ running: r.running }">
+        <tr v-for="r in rows" :key="r.task.id" :class="{ running: r.running }">
           <td>
             <div class="cell-main">{{ r.task.name }}</div>
             <span class="cell-sub">{{ r.sub }}</span>
@@ -82,9 +82,14 @@ const rows = computed<Row[]>(() =>
               <svg class="ico sm"><use href="#i-clock" /></svg>
             </button>
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>
-            <button v-else type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
-              <svg class="ico sm"><use href="#i-play" /></svg>
-            </button>
+            <template v-else>
+              <button type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
+                <svg class="ico sm"><use href="#i-play" /></svg>
+              </button>
+              <button type="button" class="btn sm secondary icon" aria-label="编辑" @click="$emit('edit', r.task)">
+                <svg class="ico sm"><use href="#i-edit" /></svg>
+              </button>
+            </template>
           </td>
         </tr>
       </tbody>

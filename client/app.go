@@ -126,10 +126,10 @@ func (a *App) StartVerify(archive, password string) JobReply {
 	return startJob(manager.StartVerify(archive, password))
 }
 
-// StartRestore 起一个整份还原的作业。conflict 取 backup.Conflict 的值：
+// StartRestore 起一个还原作业，only 为空时还原整份归档。conflict 取 backup.Conflict 的值：
 // 0 目标非空就拒绝，1 覆盖，2 跳过，3 另存新名字
-func (a *App) StartRestore(archive, dst, password string, conflict int) JobReply {
-	return startJob(manager.StartRestore(archive, dst, password, backup.Conflict(conflict)))
+func (a *App) StartRestore(archive, dst, password string, conflict int, only []string) JobReply {
+	return startJob(manager.StartRestore(archive, dst, password, backup.Conflict(conflict), only))
 }
 
 // CancelJob 请作业停下来

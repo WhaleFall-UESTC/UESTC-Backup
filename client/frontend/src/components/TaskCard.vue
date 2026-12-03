@@ -7,7 +7,7 @@ import { rel, fmtDur, phaseLine, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ task: Task }>()
-defineEmits<{ backup: []; cancel: []; history: [] }>()
+defineEmits<{ backup: []; cancel: []; edit: []; history: [] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
 const run = computed(() => lastRunForTask(props.task))
@@ -57,9 +57,14 @@ const pct = computed(() => {
       <button v-if="running" type="button" class="btn sm secondary" @click="$emit('cancel')">
         <svg class="ico sm"><use href="#i-stop" /></svg>取消
       </button>
-      <button v-else type="button" class="btn sm primary" @click="$emit('backup')">
-        <svg class="ico sm"><use href="#i-play" /></svg>立即备份
-      </button>
+      <template v-else>
+        <button type="button" class="btn sm primary" @click="$emit('backup')">
+          <svg class="ico sm"><use href="#i-play" /></svg>立即备份
+        </button>
+        <button type="button" class="btn sm secondary icon" aria-label="编辑" @click="$emit('edit')">
+          <svg class="ico sm"><use href="#i-edit" /></svg>
+        </button>
+      </template>
     </div>
   </article>
 </template>
