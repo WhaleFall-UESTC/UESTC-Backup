@@ -152,10 +152,16 @@ func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, passwor
 		}
 	}
 	var last backup.Progress
+	// 压缩、加密的阶段事件不带数量，别把已累计的进度冲掉
 	opts := backup.PackOptions{
 		Algorithm: algo,
 		Password:  password,
-		Progress:  func(p backup.Progress) { last = p; emit(p) },
+		Progress: func(p backup.Progress) {
+			if p.TotalFiles > 0 {
+				last = p
+			}
+			emit(p)
+		},
 	}
 	packSkips, err := backup.Pack(ctx, t.Destination, t.Source, entries, opts)
 	if err != nil {
