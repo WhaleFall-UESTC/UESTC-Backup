@@ -1,26 +1,807 @@
-html {
-    background-color: rgba(27, 38, 54, 1);
-    text-align: center;
-    color: white;
+/* 样式照 docs/GUI页面原型-2026-11-27-v3.html 搬，类名没改；用到哪段搬哪段，后面做页面时把各自的段落补进来 */
+
+/* 灰色取模板里 Tailwind 默认色板的 gray；页面和侧栏的底色、分隔线、绿色状态、淡紫和淡蓝按钮沿用第二版 */
+:root {
+  --g50: #f9fafb;
+  --g100: #f3f4f6;
+  --g200: #e5e7eb;
+  --g300: #d1d5db;
+  --g400: #9ca3af;
+  --g500: #6b7280;
+  --g600: #4b5563;
+  --g700: #374151;
+  --g900: #111827;
+  --page: #f9f9f9;
+  --side: #fafafa;
+  --line: #e8e8e8;
+  --ok: #10b981;
+  --warn: #d97706;
+  --fail: #ef4444;
+  --violet-bg: #f5f0ff;
+  --violet-bg-hover: #ede7ff;
+  --violet: #6f5be3;
+  --sky-bg: #e6f4ff;
+  --sky: #2f8fd9;
+  --running: #f7f5ff;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
 }
 
 body {
-    margin: 0;
-    color: white;
-    font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
-    "Oxygen", "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-    sans-serif;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--g900);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
 }
 
-@font-face {
-    font-family: "Nunito";
-    font-style: normal;
-    font-weight: 400;
-    src: local(""),
-    url("assets/fonts/nunito-v16-latin-regular.woff2") format("woff2");
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dd {
+  margin: 0;
 }
 
-#app {
-    height: 100vh;
-    text-align: center;
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--g500);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ico {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ico.sm {
+  width: 16px;
+  height: 16px;
+}
+
+/* 提示条和提示框共用四组底色 */
+.notice,
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid;
+  border-radius: 10px;
+}
+
+.notice {
+  padding: 12px 8px 12px 14px;
+}
+
+.alert {
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--g700);
+}
+
+.tone-ok {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+}
+
+.tone-ok > .ico {
+  color: #059669;
+}
+
+.tone-warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.tone-warn > .ico {
+  color: #d97706;
+}
+
+.tone-fail {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.tone-fail > .ico {
+  color: #dc2626;
+}
+
+.tone-cancel {
+  background: #fff;
+  border-color: var(--line);
+}
+
+.tone-cancel > .ico {
+  color: var(--g500);
+}
+
+.tone-info {
+  background: var(--violet-bg);
+  border-color: #ddd3ff;
+}
+
+.tone-info > .ico {
+  color: var(--violet);
+}
+
+.notice-body {
+  flex: 1;
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.notice-title {
+  font-weight: 700;
+}
+
+.notice-text {
+  color: var(--g600);
+}
+
+.notice-text:empty {
+  display: none;
+}
+
+.notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.skip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--g700);
+}
+
+.skip-list li {
+  display: flex;
+  gap: 16px;
+}
+
+.skip-reason {
+  margin-left: auto;
+  color: var(--g500);
+  white-space: nowrap;
+}
+
+.error-text {
+  color: var(--fail);
+}
+
+/* 进度。压缩、加密两个阶段没有数量，用来回滑动的条 */
+.bar {
+  position: relative;
+  min-width: 80px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--g200);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--violet);
+  transition: width 0.1s linear;
+}
+
+.bar.indeterminate::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 35%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--violet), transparent);
+  animation: sweep 1.1s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 壳：侧栏、顶部状态栏、内容区。通知收在右下角的小面板里 */
+.app {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.sidebar {
+  width: 240px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+  transition: margin-left 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.app.collapsed .sidebar {
+  margin-left: -240px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 16px 16px;
+}
+
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--g900);
+  display: grid;
+  place-items: center;
+  color: var(--g900);
+}
+
+.brand-name {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.brand-tag {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--g500);
+  white-space: nowrap;
+}
+
+.sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 4px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar-body::-webkit-scrollbar {
+  display: none;
+}
+
+.sidebar-foot {
+  padding: 12px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--g700);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.nav-item:hover {
+  background: #f1f1f1;
+  color: var(--g900);
+}
+
+.nav-item.active {
+  background: #fff;
+  border-color: var(--line);
+  color: var(--g900);
+}
+
+.nav-item.active .nav-label {
+  font-weight: 600;
+}
+
+.nav-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--g900);
+  transition: background-color 0.15s;
+}
+
+.icon-btn:hover {
+  background: var(--g200);
+}
+
+.icon-btn.sm {
+  width: 28px;
+  height: 28px;
+  color: var(--g500);
+}
+
+/* 状态栏固定在内容区顶上，进度条贴着它的下沿。高度写死，作业起来时下面的内容不跟着挪 */
+.statusbar {
+  position: relative;
+  flex: none;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 24px 12px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.status-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-idle {
+  color: var(--g500);
+}
+
+.status-line {
+  display: flex;
+  gap: 8px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.status-file {
+  height: 20px;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--g500);
+}
+
+.statusbar .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  min-width: 0;
+  border-radius: 0;
+}
+
+.content {
+  flex: 1;
+  overflow: auto;
+  padding: 32px 32px 104px;
+}
+
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.page.narrow {
+  max-width: 640px;
+}
+
+/* 右下角的通知：一个铃铛，最新一条浮在它上面，点铃铛展开全部 */
+.hub {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.hub-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--g700);
+  box-shadow: 0 8px 24px -8px rgb(17 24 39 / 0.25);
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.hub-btn:hover {
+  background: var(--g50);
+  color: var(--g900);
+}
+
+.hub-btn.has {
+  color: var(--fail);
+}
+
+.hub-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--fail);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.hub > .notice {
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  animation: rise 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 16px 40px -12px rgb(17 24 39 / 0.3);
+}
+
+.hub-panel {
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  max-height: min(60vh, 480px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 16px 40px -12px rgb(17 24 39 / 0.3);
+  animation: rise 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hub-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--g100);
+}
+
+.hub-panel-body {
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hub-panel .notice {
+  padding: 10px 6px 10px 12px;
+}
+
+.hub-empty {
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--g500);
+}
+
+/* 弹窗 */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(17 24 39 / 0.4);
+  backdrop-filter: blur(2px);
+  animation: fade 0.2s ease-out;
+}
+
+.modal {
+  width: 420px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  padding: 24px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25), 0 8px 16px -8px rgb(0 0 0 / 0.08);
+  animation: rise 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.modal.wide {
+  width: 600px;
+  padding: 0;
+}
+
+.modal h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.modal p {
+  color: var(--g600);
+}
+
+.modal p + p {
+  margin-top: 4px;
+}
+
+.modal .field {
+  margin-top: 16px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+/* 按钮。主操作淡紫、次操作白底描边，形状是药丸 */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.btn.primary {
+  background: var(--violet-bg);
+  color: var(--violet);
+}
+
+.btn.primary:hover {
+  background: var(--violet-bg-hover);
+}
+
+.btn.secondary {
+  background: #fff;
+  border-color: var(--line);
+  color: var(--g900);
+}
+
+.btn.secondary:hover {
+  background: #f5f5f5;
+}
+
+.btn.ghost {
+  color: var(--g600);
+}
+
+.btn.ghost:hover {
+  background: #ededed;
+  color: var(--g900);
+}
+
+.btn.danger {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.btn.danger:hover {
+  background: #fee2e2;
+}
+
+.btn.danger-solid {
+  background: var(--fail);
+  color: #fff;
+}
+
+.btn.danger-solid:hover {
+  background: #dc2626;
+}
+
+.btn.sm {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.btn.icon {
+  width: 36px;
+  padding: 0;
+}
+
+.btn.sm.icon {
+  width: 32px;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn.secondary:disabled:hover {
+  background: #fff;
+}
+
+/* 卡片 */
+.card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.card.hoverable {
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.card.hoverable:hover {
+  border-color: #d6d6d6;
+  box-shadow: 0 4px 14px -6px rgb(17 24 39 / 0.14);
+}
+
+.card-body {
+  padding: 20px;
+}
+
+.stack > * + * {
+  margin-top: 16px;
+}
+
+.panel {
+  padding: 20px;
+}
+
+.panel-title {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.panel-desc {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--g500);
+}
+
+.page-title {
+  margin-bottom: 20px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+/* 窗口比 960 还窄时，并排的几块改成上下叠放 */
+@media (max-width: 860px) {
+  .entry-grid,
+  .editor-cols,
+  .setting {
+    grid-template-columns: 1fr;
+  }
+
+  .task {
+    flex-wrap: wrap;
+  }
+
+  .task-text {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .action-grid {
+    grid-template-columns: 1fr;
+  }
 }
