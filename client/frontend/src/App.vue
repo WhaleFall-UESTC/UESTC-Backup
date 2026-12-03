@@ -9,7 +9,7 @@ import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
 import { loadTasks } from './store/tasks'
-import { currentPage } from './store/nav'
+import { currentPage, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
 import { ApiError } from './api'
@@ -38,6 +38,12 @@ const jobPct = computed(() => {
 
 function toggleCollapse() {
   collapsed.value = !collapsed.value
+}
+
+// 新建任务走 openEditor，已经停在编辑页时再点也能重开成空表单
+function go(key: PageKey) {
+  if (key === 'editor') openEditor()
+  else currentPage.value = key
 }
 
 function cancelJob() {
@@ -70,7 +76,7 @@ onMounted(() => {
           type="button"
           class="nav-item"
           :class="{ active: currentPage === n.key }"
-          @click="currentPage = n.key"
+          @click="go(n.key)"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -83,7 +89,7 @@ onMounted(() => {
           type="button"
           class="nav-item"
           :class="{ active: currentPage === n.key }"
-          @click="currentPage = n.key"
+          @click="go(n.key)"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>
         </button>
@@ -120,7 +126,7 @@ onMounted(() => {
       </header>
 
       <main class="content">
-        <component :is="currentPageComponent" />
+        <component :is="currentPageComponent" :key="editorSeq" />
       </main>
     </div>
   </div>
