@@ -4,7 +4,7 @@ import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
-import { currentPage } from '../store/nav'
+import { currentPage, openEditor } from '../store/nav'
 import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
@@ -69,8 +69,8 @@ function cancelRunning() {
         class="card entry hoverable"
         role="link"
         tabindex="0"
-        @click="currentPage = 'editor'"
-        @keydown.enter="currentPage = 'editor'"
+        @click="openEditor()"
+        @keydown.enter="openEditor()"
       >
         <span class="entry-icon violet"><svg class="ico"><use href="#i-archive" /></svg></span>
         <span class="entry-text"><h2>备份</h2><p>把目录备份到指定的位置。</p></span>
@@ -108,9 +108,15 @@ function cancelRunning() {
         </div>
       </div>
 
-      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <TaskTable
+        v-if="shown.length && homeView === 'details'"
+        :tasks="shown"
+        @backup="askBackup"
+        @cancel="cancelRunning"
+        @edit="(t: Task) => openEditor(t.name)"
+      />
       <div v-else-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
+        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @edit="openEditor(t.name)" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>
@@ -121,7 +127,7 @@ function cancelRunning() {
         <h3>还没有任务</h3>
         <p>先建一个，告诉它备份哪个目录、归档放在哪。</p>
       </div>
-      <span class="btn primary" role="link" tabindex="0" @click="currentPage = 'editor'">
+      <span class="btn primary" role="link" tabindex="0" @click="openEditor()">
         <svg class="ico sm"><use href="#i-plus" /></svg>新建一个
       </span>
     </div>

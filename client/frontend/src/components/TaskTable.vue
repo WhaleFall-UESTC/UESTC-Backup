@@ -7,7 +7,7 @@ import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
-defineEmits<{ backup: [Task]; cancel: [] }>()
+defineEmits<{ backup: [Task]; cancel: []; edit: [Task] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
 
@@ -79,9 +79,14 @@ const rows = computed<Row[]>(() =>
           <td><StatusPill :run="r.run" /></td>
           <td class="actions">
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>
-            <button v-else type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
-              <svg class="ico sm"><use href="#i-play" /></svg>
-            </button>
+            <template v-else>
+              <button type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
+                <svg class="ico sm"><use href="#i-play" /></svg>
+              </button>
+              <button type="button" class="btn sm secondary icon" aria-label="编辑" @click="$emit('edit', r.task)">
+                <svg class="ico sm"><use href="#i-edit" /></svg>
+              </button>
+            </template>
           </td>
         </tr>
       </tbody>
