@@ -9,6 +9,7 @@ import { notify } from './notices'
 
 // 同一时间只有一个作业，current 是它的最新快照；结束的那一帧交给记录和通知，然后清掉
 export const currentJob = ref<Snapshot | null>(null)
+export const lastJob = ref<Snapshot | null>(null)
 
 function apply(s: Snapshot) {
   if (s.state === 'running') {
@@ -16,6 +17,7 @@ function apply(s: Snapshot) {
     return
   }
   currentJob.value = null
+  lastJob.value = s
   recordFinished(s)
   announce(s)
   loadHistory().catch((e) => notify('warn', '运行记录读不出来', e instanceof Error ? e.message : String(e)))
@@ -54,7 +56,7 @@ function announce(s: Snapshot) {
   }
   if (!r) return
   if (r.skipped > 0 && s.state === 'done') {
-    notify('warn', '备份完成，有跳过', `${subject}跳过了 ${r.skipped} 个文件。`, r.skips)
+    notify('warn', `${kind}完成，有跳过`, `${subject}跳过了 ${r.skipped} 个文件。`, r.skips)
   } else if (r.code !== 0) {
     notify('fail', `${kind}失败`, `${subject}：${r.message}`)
   } else if (r.message) {
@@ -76,6 +78,8 @@ export function initJobs() {
   api.getJobs().then((snaps) => {
     // 恢复查询和事件在赛跑，已经有更新的快照就别盖掉
     if (currentJob.value) return
-    currentJob.value = snaps.find((s) => s.state === 'running') ?? null
+    const running = snaps.find((s) => s.state === 'running')
+    if (running) currentJob.value = running
+    else if (!lastJob.value && snaps.length) lastJob.value = snaps[snaps.length - 1]
   })
 }

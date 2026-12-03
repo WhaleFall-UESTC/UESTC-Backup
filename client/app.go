@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -62,6 +63,27 @@ type HistoryReply struct {
 type JobReply struct {
 	Reply
 	JobID string `json:"job_id,omitempty"`
+}
+
+// ArchiveInfoReply 是归档公开信息，不需要口令
+type ArchiveInfoReply struct {
+	Reply
+	Encrypted bool  `json:"encrypted"`
+	Size      int64 `json:"size"`
+}
+
+// ArchiveRecord 是文件树需要的记录字段
+type ArchiveRecord struct {
+	Path    string `json:"path"`
+	Kind    int    `json:"kind"`
+	Size    int64  `json:"size"`
+	ModTime string `json:"mod_time"`
+}
+
+// RecordsReply 是归档清单的返回值
+type RecordsReply struct {
+	Reply
+	Records []ArchiveRecord `json:"records"`
 }
 
 // reply 把错误折进返回值，前端拿类别码区分，不去匹配文字
@@ -140,6 +162,28 @@ func (a *App) CancelJob(id string) Reply {
 // GetJobs 返回全部作业的快照，界面重载后恢复用
 func (a *App) GetJobs() []manager.Snapshot {
 	return manager.Snapshots()
+}
+
+// InspectArchive 只读公共头，返回是否加密和归档大小
+func (a *App) InspectArchive(archive string) ArchiveInfoReply {
+	info, err := backup.Inspect(archive)
+	if err != nil {
+		return ArchiveInfoReply{Reply: reply(err)}
+	}
+	return ArchiveInfoReply{Encrypted: info.Encrypted, Size: info.Size}
+}
+
+// BrowseArchive 读出归档清单；作业运行时不读，避免 Windows 上占用归档
+func (a *App) BrowseArchive(archive, password string) RecordsReply {
+	records, err := manager.BrowseArchive(archive, password)
+	if err != nil {
+		return RecordsReply{Reply: reply(err)}
+	}
+	out := make([]ArchiveRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, ArchiveRecord{Path: r.Path, Kind: int(r.Kind), Size: r.Size, ModTime: r.ModTime.Format(time.RFC3339Nano)})
+	}
+	return RecordsReply{Records: out}
 }
 
 // startJob 把 (作业号, 错误) 折成返回值

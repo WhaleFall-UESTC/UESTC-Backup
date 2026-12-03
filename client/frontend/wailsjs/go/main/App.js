@@ -6,6 +6,10 @@ export function AddTask(arg1) {
   return window['go']['main']['App']['AddTask'](arg1);
 }
 
+export function BrowseArchive(arg1, arg2) {
+  return window['go']['main']['App']['BrowseArchive'](arg1, arg2);
+}
+
 export function CancelJob(arg1) {
   return window['go']['main']['App']['CancelJob'](arg1);
 }
@@ -16,6 +20,10 @@ export function DeleteTask(arg1) {
 
 export function GetJobs() {
   return window['go']['main']['App']['GetJobs']();
+}
+
+export function InspectArchive(arg1) {
+  return window['go']['main']['App']['InspectArchive'](arg1);
 }
 
 export function ListHistory() {
