@@ -925,6 +925,20 @@ textarea {
   color: var(--g700);
 }
 
+.form-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.form-actions.end {
+  justify-content: flex-end;
+}
+
+.spaced-top {
+  margin-top: 32px;
+}
+
 sup {
   padding: 0 2px;
   color: var(--fail);
@@ -1614,6 +1628,97 @@ td:last-child {
   flex: 1;
   min-width: 0;
   word-break: break-all;
+}
+
+/* 任务的操作面板 */
+.actions-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 12px 0 20px;
+}
+
+.actions-dialog header h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions-dialog section {
+  padding: 16px 20px 20px;
+}
+
+.action-group + .action-group {
+  margin-top: 20px;
+}
+
+.action-group h4 {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: var(--g500);
+}
+
+.action-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.action {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  text-align: left;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.action:hover {
+  background: var(--g50);
+  border-color: var(--violet);
+}
+
+.action > .ico {
+  color: var(--violet);
+}
+
+.action-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.action-text strong {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.action-text span {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--g500);
+}
+
+.action.danger > .ico {
+  color: var(--fail);
+}
+
+.action.danger:hover {
+  background: #fff5f5;
+  border-color: var(--fail);
+}
+
+.delete-body p + p {
+  margin-top: 8px;
 }
 
 /* 编辑页：新建任务和编辑任务共用 */
