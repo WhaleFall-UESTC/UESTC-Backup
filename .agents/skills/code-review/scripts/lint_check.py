@@ -21,6 +21,9 @@ import sys
 from pathlib import Path
 
 
+SKIP_DIRS = {".git", "node_modules", "vendor", ".temp_repos", "frontend", "dist", "build"}
+
+
 def _find_repo_root(start: Path) -> Path:
     """Find git repo root; fallback to current working directory."""
     cur = start.resolve()
@@ -28,6 +31,23 @@ def _find_repo_root(start: Path) -> Path:
         if (p / ".git").exists():
             return p
     return cur
+
+
+def _find_go_modules(repo_root: Path) -> list[Path]:
+    modules = []
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if "go.mod" in files:
+            modules.append(Path(root))
+    return sorted(modules, key=str)
+
+
+def _find_lint_config(repo_root: Path, skill_root: Path) -> Path:
+    for parent in [repo_root, *repo_root.parents]:
+        candidate = parent / ".golangci.yml"
+        if candidate.exists():
+            return candidate
+    return skill_root / "assets" / ".golangci.yml"
 
 
 def _run(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
@@ -38,6 +58,8 @@ def _run(cmd: list[str], cwd: Path) -> tuple[int, str, str]:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
     except (FileNotFoundError, OSError) as e:
         # Tool not installed / not on PATH: surface as a normal failure so the
@@ -93,18 +115,26 @@ def _lint_go(repo_root: Path, skill_root: Path) -> int:
         )
         return 2
 
-    local_cfg = repo_root / ".golangci.yml"
-    if local_cfg.exists():
-        cfg = local_cfg
-    else:
-        cfg = skill_root / "assets" / ".golangci.yml"
+    modules = _find_go_modules(repo_root)
+    if not modules:
+        print(f"Go module not found under {repo_root}")
+        return 2
 
-    cmd = ["golangci-lint", "run", "-c", str(cfg)]
-    code, out, err = _run(cmd, cwd=repo_root)
-    if code != 0:
-        msg = (out + ("\n" if out and err else "") + err).strip()
-        print(msg if msg else "golangci-lint failed")
-        return code
+    cfg = _find_lint_config(repo_root, skill_root)
+    exit_code = 0
+    for module in modules:
+        cmd = ["golangci-lint", "run", "-c", str(cfg)]
+        code, out, err = _run(cmd, cwd=module)
+        if code != 0:
+            msg = (out + ("\n" if out and err else "") + err).strip()
+            print(f"golangci-lint failed ({module}):")
+            print(msg if msg else "golangci-lint failed")
+            exit_code = code
+        else:
+            print(f"golangci-lint passed ({module})")
+
+    if exit_code != 0:
+        return exit_code
     print("Lint Success")
     return 0
 
