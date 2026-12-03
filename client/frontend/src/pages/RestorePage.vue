@@ -124,7 +124,7 @@ async function openArchive(path: string, source = '', name = '') {
     step.value = 'archive'
     view.value = 'flow'
   } catch (e) {
-    notify('fail', '归档读不出来', e instanceof Error ? e.message : String(e))
+    notify('fail', '归档不存在或无法读取', e instanceof Error ? e.message : String(e))
   } finally {
     loading.value = false
   }

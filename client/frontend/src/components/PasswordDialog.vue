@@ -2,11 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import type { Task } from '../api'
 
-const props = defineProps<{ task: Task; verb: string }>()
+const props = defineProps<{ task: Task; verb: string; error?: string }>()
 const emit = defineEmits<{ ok: [string]; close: [] }>()
 
 const pw = ref('')
-const error = ref('')
+const error = ref(props.error ?? '')
 const input = ref<HTMLInputElement>()
 const description = computed(() =>
   props.verb === '校验'
