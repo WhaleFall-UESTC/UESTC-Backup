@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import HomePage from './pages/HomePage.vue'
 import EditorPage from './pages/EditorPage.vue'
 import RestorePage from './pages/RestorePage.vue'
@@ -7,6 +7,10 @@ import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
+import { initJobs } from './store/jobs'
+import { loadTasks } from './store/tasks'
+import { notify } from './store/notices'
+import { ApiError } from './api'
 
 const navs = [
   { key: 'home', label: '首页', icon: 'home', page: HomePage },
@@ -28,6 +32,11 @@ const currentPage = computed(() => allNavs.find((n) => n.key === current.value)!
 function toggleCollapse() {
   collapsed.value = !collapsed.value
 }
+
+onMounted(() => {
+  initJobs()
+  loadTasks().catch((e: ApiError) => notify('fail', '任务列表读不出来', e.message))
+})
 </script>
 
 <template>

@@ -1,0 +1,52 @@
+import * as app from '../../wailsjs/go/main/App'
+import type { manager, tasks } from '../../wailsjs/go/models'
+
+// errs 的类别码，数值后端定死了，前端只拿来区分情况，不去匹配错误文字
+export const ErrCode = {
+  NotArchive: 1,
+  UnsupportedVersion: 2,
+  Corrupted: 3,
+  SourceChanged: 4,
+  IO: 5,
+  InvalidArgument: 6,
+  TargetNotEmpty: 7,
+  WrongPassword: 8,
+  PartialBackup: 9,
+  JobBusy: 10,
+} as const
+
+export type Task = tasks.Task
+export type Snapshot = manager.Snapshot
+export type JobResult = manager.Result
+export type SkipInfo = manager.SkipInfo
+
+// 绑定层把错误折进返回值的 code 里，非 0 就是失败；Promise 本身不会被拒绝
+export class ApiError extends Error {
+  code: number
+
+  constructor(code: number, message?: string) {
+    super(message ?? '未知错误')
+    this.code = code
+  }
+}
+
+export async function listTasks(): Promise<Task[]> {
+  const r = await app.ListTasks()
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.tasks
+}
+
+export async function startBackup(name: string, password: string): Promise<string> {
+  const r = await app.StartBackup(name, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
+export async function cancelJob(id: string): Promise<void> {
+  const r = await app.CancelJob(id)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
+export function getJobs(): Promise<Snapshot[]> {
+  return app.GetJobs()
+}
