@@ -34,7 +34,8 @@ const (
 
 	hashBits = 16
 	hashSize = 1 << hashBits
-	maxChain = 64
+	// 链上限是文本场景最大的单点杠杆：16 比 64 提速约 1.7 倍，归档大约大 6%
+	maxChain = 16
 
 	readBufSize = 32 * 1024
 	flushAt     = windowSize + readBufSize
