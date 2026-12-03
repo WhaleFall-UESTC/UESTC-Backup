@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, tasks } from '../store/tasks'
+import { loadTasks, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import * as api from '../api'
 import type { Task } from '../api'
@@ -145,13 +145,42 @@ function onKeydown(e: KeyboardEvent) {
   e.preventDefault()
   next()
 }
+
+const title = computed(() => (editing.value ? `正在编辑：${editing.value.name}` : '新建任务'))
+
+// openEditor 带了任务名就回填；任务不在了回首页
+onMounted(() => {
+  if (!editingName.value) return
+  const t = taskByName(editingName.value)
+  if (!t) {
+    notify('fail', '找不到任务', `「${editingName.value}」`)
+    currentPage.value = 'home'
+    return
+  }
+  editing.value = t
+  name.value = t.name
+  algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
+  encrypted.value = t.encrypted
+  source.value = t.source
+  // 归档路径拆回文件夹和文件名两个框
+  const i = t.destination.lastIndexOf('\\')
+  if (i > 0) {
+    destDir.value = t.destination.slice(0, i)
+    destFile.value = t.destination.slice(i + 1)
+  } else {
+    destFile.value = t.destination
+  }
+})
 </script>
 
 <template>
   <section class="page">
     <header class="editor-header">
       <div class="editor-head">
-        <p>新建任务</p>
+        <p>{{ title }}</p>
+        <button v-if="editing" type="button" class="btn sm primary" @click="save">
+          <svg class="ico sm"><use href="#i-save" /></svg>保存更改
+        </button>
       </div>
       <ol class="stepper">
         <li v-for="(t, k) in tabs" :key="t.key" :class="{ done: k < index, current: k === index }">
@@ -300,7 +329,7 @@ function onKeydown(e: KeyboardEvent) {
         <svg class="ico sm"><use href="#i-arrow-left" /></svg>{{ index === 0 ? '返回' : '上一步' }}
       </button>
       <button type="button" class="btn primary" @click="next">
-        <template v-if="last"><svg class="ico sm"><use href="#i-save" /></svg>保存</template>
+        <template v-if="last"><svg class="ico sm"><use href="#i-save" /></svg>{{ editing ? '保存更改' : '保存' }}</template>
         <template v-else>继续<svg class="ico sm"><use href="#i-arrow-right" /></svg></template>
       </button>
     </div>

@@ -108,9 +108,15 @@ function cancelRunning() {
         </div>
       </div>
 
-      <TaskTable v-if="shown.length && homeView === 'details'" :tasks="shown" @backup="askBackup" @cancel="cancelRunning" />
+      <TaskTable
+        v-if="shown.length && homeView === 'details'"
+        :tasks="shown"
+        @backup="askBackup"
+        @cancel="cancelRunning"
+        @edit="(t: Task) => openEditor(t.name)"
+      />
       <div v-else-if="shown.length" class="tasks">
-        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" />
+        <TaskCard v-for="t in shown" :key="t.name" :task="t" @backup="askBackup(t)" @cancel="cancelRunning" @edit="openEditor(t.name)" />
       </div>
       <div v-else class="card no-matches">没有匹配“{{ taskQuery.trim() }}”的任务</div>
     </template>
