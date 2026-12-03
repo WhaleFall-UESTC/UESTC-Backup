@@ -15,6 +15,7 @@ interface Row {
   task: Task
   run?: TaskRun
   running: Snapshot | null
+  barWidth: string
   pctLabel: string
   indeterminate: boolean
   sub: string
@@ -32,6 +33,7 @@ const rows = computed<Row[]>(() =>
       task: t,
       run,
       running,
+      barWidth: `${pct}%`,
       pctLabel: `${Math.round(pct)}%`,
       indeterminate: running ? isIndeterminate(running) : false,
       sub: `${algoNames[t.algorithm] ?? t.algorithm}${t.encrypted ? ' · 已加密' : ''}`,
@@ -65,7 +67,7 @@ const rows = computed<Row[]>(() =>
           <td v-if="r.running">
             <div class="row-progress">
               <div class="bar" :class="{ indeterminate: r.indeterminate }">
-                <div class="bar-fill" :style="{ width: r.running.total_files ? ((r.running.done_files / r.running.total_files) * 100).toFixed(1) + '%' : '0%' }"></div>
+                <div class="bar-fill" :style="{ width: r.barWidth }"></div>
               </div>
               <span class="pct">{{ r.pctLabel }}</span>
             </div>

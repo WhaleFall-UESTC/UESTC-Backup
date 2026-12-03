@@ -19,16 +19,23 @@ function apply(s: Snapshot) {
   announce(s)
 }
 
-// 备份的结果记到任务名下，首页的状态药丸用它；校验和还原没有对应的任务
+// 备份的结果记到任务名下，首页的状态药丸用它；校验和还原没有对应的任务。
+// Go 的 nil 切片过 JSON 是 null，skips 要兜一层；取消的作业没有 Result，单独记状态
 function recordFinished(s: Snapshot) {
-  if (s.kind !== 'backup' || !s.task || !s.result) return
+  if (s.kind !== 'backup' || !s.task) return
+  if (s.state === 'cancelled') {
+    recordRun(s.task, { state: 'cancel', at: Date.now() })
+    return
+  }
   const r = s.result
+  if (!r) return
+  const skips = (r.skips ?? []).map((k) => ({ path: k.path, reason: k.reason }))
   recordRun(s.task, {
-    state: r.code === 0 ? (r.skipped > 0 ? 'warn' : 'ok') : s.state === 'cancelled' ? 'cancel' : 'fail',
+    state: r.code === 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
     at: Date.now(),
     durationNs: r.duration,
     error: r.code === 0 ? undefined : r.message,
-    skips: r.skips.map((k) => ({ path: k.path, reason: k.reason })),
+    skips,
   })
 }
 

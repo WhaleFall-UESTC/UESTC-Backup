@@ -22,10 +22,6 @@ export function rel(at: number): string {
   return `${Math.round(m / 60 / 24)} 天前`
 }
 
-export function baseName(p: string): string {
-  return p.split(/[\\/]/).pop() ?? p
-}
-
 export function kindLabel(kind: string): string {
   return ({ backup: '备份', verify: '校验', restore: '还原' } as Record<string, string>)[kind] ?? kind
 }

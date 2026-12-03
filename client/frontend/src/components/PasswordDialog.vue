@@ -23,7 +23,7 @@ onMounted(() => input.value?.focus())
 <template>
   <div>
     <h2>输入口令</h2>
-    <p>「{{ props.task.name }}」的归档是加密的，{{ props.verb === '备份' ? '这次备份会重新加密归档。' : '校验要读一遍归档。' }}</p>
+    <p>「{{ props.task.name }}」的归档是加密的，这次备份会重新加密归档。</p>
     <div class="field">
       <input
         ref="input"
