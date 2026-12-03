@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { currentPage } from '../store/nav'
+import * as api from '../api'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -17,6 +18,28 @@ const last = computed(() => index.value === tabs.length - 1)
 const name = ref('')
 const algo = ref<'none' | 'lz77' | 'huffman'>('lz77')
 const encrypted = ref(false)
+const source = ref('')
+const destDir = ref('')
+const destFile = ref('')
+
+const baseName = (p: string) => p.split('\\').pop()
+
+// 归档全路径，文件名留空用“源目录名.dbkp”
+const dest = computed(() => {
+  const dir = destDir.value.trim()
+  if (!dir) return ''
+  const base = destFile.value.trim() || (source.value.trim() ? `${baseName(source.value.trim())}.dbkp` : '')
+  return base ? `${dir}\\${base}` : dir
+})
+
+async function browse(key: 'source' | 'dir') {
+  const title = key === 'source' ? '选择源目录' : '选择归档的保存位置'
+  const dir = await api.pickFolder(title)
+  if (!dir) return
+  if (key === 'source') source.value = dir
+  else destDir.value = dir
+  clearError(key)
+}
 
 // 字段后面跟的错误，改输入就收掉
 const errors = ref<Record<string, string>>({})
@@ -91,6 +114,73 @@ function next() {
           <div class="form-row">
             <span class="form-label">加密</span>
             <label class="check-row top"><input v-model="encrypted" type="checkbox" />归档加密</label>
+          </div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'source'" class="editor-body wide">
+        <h2 class="page-title">源数据</h2>
+        <div class="editor-cols">
+          <div class="card panel">
+            <div class="panel-title">文件夹路径</div>
+            <p class="panel-desc">这个目录下的全部内容都会被备份。</p>
+            <div class="field">
+              <div class="input-group">
+                <input
+                  v-model="source"
+                  class="input"
+                  :class="{ invalid: !!errors.source }"
+                  placeholder="D:\docs"
+                  @input="clearError('source')"
+                />
+                <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
+              </div>
+              <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
+            </div>
+          </div>
+          <div class="card panel">
+            <div class="panel-title">排除</div>
+            <p class="panel-desc">挑出不想备份的文件。</p>
+            <p class="hint">筛选规则还没有做，现在备份整个目录。</p>
+          </div>
+        </div>
+      </section>
+
+      <section v-show="tab.key === 'target'" class="editor-body">
+        <h2 class="page-title">目标</h2>
+        <div class="card">
+          <div class="dest-head">
+            <span class="dest-ico"><svg class="ico"><use href="#i-folder" /></svg></span>
+            <div class="path">
+              <div class="dest-type">本地文件夹</div>
+              <div class="dest-path">{{ dest || '还没有选位置' }}</div>
+            </div>
+          </div>
+          <div class="card-body form">
+            <div class="form-row">
+              <label for="ed-dir">文件夹</label>
+              <div class="field">
+                <div class="input-group">
+                  <input
+                    id="ed-dir"
+                    v-model="destDir"
+                    class="input"
+                    :class="{ invalid: !!errors.destDir }"
+                    placeholder="E:\bak"
+                    @input="clearError('destDir')"
+                  />
+                  <button type="button" class="btn secondary" @click="browse('dir')">浏览…</button>
+                </div>
+                <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="ed-file">文件名</label>
+              <div class="field">
+                <input id="ed-file" v-model="destFile" class="input" placeholder="留空就用“源目录名.dbkp”" />
+                <span class="hint">每次备份都会覆盖这个归档，旧的那份不保留。</span>
+              </div>
+            </div>
           </div>
         </div>
       </section>

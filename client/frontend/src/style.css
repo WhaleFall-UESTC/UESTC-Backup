@@ -863,6 +863,20 @@ textarea {
   color: var(--g600);
 }
 
+.input-group {
+  display: flex;
+  gap: 8px;
+}
+
+.input-group .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-group .btn {
+  flex: none;
+}
+
 .hint {
   font-size: 12px;
   line-height: 16px;
@@ -1496,6 +1510,51 @@ td:last-child {
 
 .editor-foot {
   padding-top: 32px;
+}
+
+.editor-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.panel .field {
+  margin-top: 16px;
+}
+
+.panel > .hint {
+  display: block;
+  margin-top: 8px;
+}
+
+.dest-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--g100);
+}
+
+.dest-ico {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--sky-bg);
+  color: var(--sky);
+  display: grid;
+  place-items: center;
+}
+
+.dest-type {
+  font-weight: 700;
+}
+
+.dest-path {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--g500);
 }
 
 .editor-body > * + *,
