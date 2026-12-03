@@ -24,6 +24,7 @@ type PackOptions struct {
 // 成品是其中一个改名成 dst，其余的都删掉
 type packFiles struct {
 	raw, compressed, encrypted string
+	spans                      []dataSpan // raw 里各文件数据区的位置，压缩预判抽样用
 }
 
 // Pack 把 entries 写成 .dbkp，读不了的文件跳过并记进返回值，出错时不留半截归档。
@@ -48,33 +49,34 @@ func Pack(ctx context.Context, dst, src string, entries []Entry, opts PackOption
 		files.raw, files.compressed, files.encrypted = stage.path("raw"), stage.path("compressed"), dst+".tmp"
 	}
 
-	skips, size, err := packRaw(ctx, files.raw, src, entries, opts)
+	skips, size, spans, err := packRaw(ctx, files.raw, src, entries, opts)
 	if err != nil {
 		return nil, err
 	}
+	files.spans = spans
 	if err := finalize(ctx, files, size, dst, opts); err != nil {
 		return nil, err
 	}
 	return skips, nil
 }
 
-// packRaw 把 entries 写成不压缩的归档，返回它的字节数；失败时删掉半截文件
-func packRaw(ctx context.Context, dst, src string, entries []Entry, opts PackOptions) ([]Skip, int64, error) {
+// packRaw 把 entries 写成不压缩的归档，返回它的字节数和各文件数据区的位置；失败时删掉半截文件
+func packRaw(ctx context.Context, dst, src string, entries []Entry, opts PackOptions) ([]Skip, int64, []dataSpan, error) {
 	out, err := os.Create(dst)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 
 	w := &archiveWriter{f: out}
-	skips, err := writeArchive(ctx, w, src, entries, opts.Progress)
+	skips, spans, err := writeArchive(ctx, w, src, entries, opts.Progress)
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
 		_ = os.Remove(dst)
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
-	return skips, w.offset, nil
+	return skips, w.offset, spans, nil
 }
 
 // finalize 依次接上压缩和加密，把成品改名成 dst；中间文件不论成败都清掉
@@ -88,14 +90,21 @@ func finalize(ctx context.Context, files packFiles, rawSize int64, dst string, o
 
 	keep := files.raw
 	if opts.Algorithm != AlgorithmNone {
-		emitPhase(opts.Progress, PhaseCompressing)
-		size, err := compressFile(ctx, files.raw, files.compressed, opts.Algorithm)
+		worth, err := worthCompressing(ctx, opts.Algorithm, files.raw, files.spans)
 		if err != nil {
 			cleanup()
 			return err
 		}
-		if size < rawSize {
-			keep = files.compressed
+		if worth {
+			emitPhase(opts.Progress, PhaseCompressing)
+			size, err := compressFile(ctx, files.raw, files.compressed, opts.Algorithm)
+			if err != nil {
+				cleanup()
+				return err
+			}
+			if size < rawSize {
+				keep = files.compressed
+			}
 		}
 	}
 	if opts.Password != "" {
@@ -152,25 +161,29 @@ func CheckDestination(dst, src string) error {
 	}
 	return nil
 }
-func writeArchive(ctx context.Context, w *archiveWriter, src string, entries []Entry, progress func(Progress)) ([]Skip, error) {
+func writeArchive(ctx context.Context, w *archiveWriter, src string, entries []Entry, progress func(Progress)) ([]Skip, []dataSpan, error) {
 	if err := writeArchiveHeader(w, AlgorithmNone); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	totalFiles, totalBytes := countEntries(entries)
 	var skips []Skip
+	var spans []dataSpan
 	var doneFiles int
 	var doneBytes int64
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		skip, err := writeArchiveRecord(w, src, e)
+		skip, span, err := writeArchiveRecord(w, src, e)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if skip != nil {
 			skips = append(skips, *skip)
+		}
+		if span != nil {
+			spans = append(spans, *span)
 		}
 		if e.Kind != KindFile {
 			continue
@@ -185,7 +198,7 @@ func writeArchive(ctx context.Context, w *archiveWriter, src string, entries []E
 
 	// 回填公共头里的校验值
 	err := binary.Write(io.NewOffsetWriter(w.f, archiveHeaderSize-crcSize), binary.LittleEndian, w.crc)
-	return skips, err
+	return skips, spans, err
 }
 func writeArchiveHeader(w io.Writer, algo Algorithm) error {
 	header := make([]byte, archiveHeaderSize)
@@ -200,25 +213,26 @@ func writeArchiveHeader(w io.Writer, algo Algorithm) error {
 }
 
 // writeArchiveRecord 写一条记录；文件读不了时返回 Skip，不算致命错误。
-// Entry 是调用方给的，Kind 和路径先要合法：路径只用 '/' 分隔，越界的写进归档还原时会跑到源目录外
-func writeArchiveRecord(w *archiveWriter, src string, e Entry) (*Skip, error) {
+// 文件写完整才把它的数据区位置交出去。Entry 是调用方给的，Kind 和路径先要合法：
+// 路径只用 '/' 分隔，越界的写进归档还原时会跑到源目录外
+func writeArchiveRecord(w *archiveWriter, src string, e Entry) (*Skip, *dataSpan, error) {
 	switch e.Kind {
 	case KindFile, KindDir, KindSymlink:
 	default:
-		return nil, errs.Newf(errs.InvalidArgument, "kind %d", e.Kind).At(e.Path)
+		return nil, nil, errs.Newf(errs.InvalidArgument, "kind %d", e.Kind).At(e.Path)
 	}
 	if !filepath.IsLocal(e.Path) || strings.ContainsRune(e.Path, '\\') || len(e.Path) > maxPathBytes {
-		return nil, errs.Newf(errs.InvalidArgument, "path %q", e.Path).At(e.Path)
+		return nil, nil, errs.Newf(errs.InvalidArgument, "path %q", e.Path).At(e.Path)
 	}
 	if e.Size < 0 {
-		return nil, errs.Newf(errs.InvalidArgument, "size %d", e.Size).At(e.Path)
+		return nil, nil, errs.Newf(errs.InvalidArgument, "size %d", e.Size).At(e.Path)
 	}
 
 	var in *os.File
 	if e.Kind == KindFile {
 		f, err := os.Open(filepath.Join(src, filepath.FromSlash(e.Path)))
 		if err != nil {
-			return &Skip{Path: e.Path, Err: errs.Wrap(err, errs.IO).At(e.Path)}, nil
+			return &Skip{Path: e.Path, Err: errs.Wrap(err, errs.IO).At(e.Path)}, nil, nil
 		}
 		defer func() { _ = f.Close() }()
 		in = f
@@ -226,12 +240,17 @@ func writeArchiveRecord(w *archiveWriter, src string, e Entry) (*Skip, error) {
 
 	offset, crc := w.offset, w.crc
 	if _, err := w.Write(recordHeader(e)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if in == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return writeRecordData(w, in, e, offset, crc)
+	skip, err := writeRecordData(w, in, e, offset, crc)
+	if skip != nil || err != nil {
+		return skip, nil, err
+	}
+	// 数据区写完整了，把它的位置交给压缩预判抽样
+	return nil, &dataSpan{offset: offset + recordHeaderSize + int64(len(e.Path)), size: e.Size}, nil
 }
 
 // recordHeader 拼出一条记录的头：定长字段加路径。
