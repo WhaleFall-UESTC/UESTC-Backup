@@ -8,7 +8,7 @@ import AboutPage from './pages/AboutPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
-import { loadTasks } from './store/tasks'
+import { loadTasks, taskByName } from './store/tasks'
 import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
@@ -34,6 +34,18 @@ const job = currentJob
 const jobPct = computed(() => {
   const j = job.value
   return j && j.total_files ? (j.done_files / j.total_files) * 100 : 0
+})
+const jobTask = computed(() => (job.value?.kind === 'backup' ? taskByName(job.value.task) : undefined))
+const jobDetail = computed(() => {
+  const j = job.value
+  if (!j) return ''
+  if (j.path) return j.path
+  if (!isIndeterminate(j)) return ''
+  const t = jobTask.value
+  if (!t) return '正在准备归档…'
+  const phases = ['打包', ...(t.algorithm === 'none' ? [] : ['压缩']), ...(t.encrypted ? ['加密'] : [])]
+  const step = phases.indexOf(j.phase) + 1
+  return `${step ? `第 ${step}/${phases.length} 步 · ` : ''}归档：${t.destination}`
 })
 
 function toggleCollapse() {
@@ -113,7 +125,7 @@ onMounted(() => {
               <span>–</span>
               <span>{{ phaseLine(job) }}</span>
             </div>
-            <div class="status-file path" :title="job.path">{{ job.path }}</div>
+            <div class="status-file path" :title="jobDetail">{{ jobDetail }}</div>
           </template>
           <span v-else class="status-idle">没有正在运行的作业</span>
         </div>

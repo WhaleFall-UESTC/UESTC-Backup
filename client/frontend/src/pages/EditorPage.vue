@@ -52,7 +52,7 @@ async function browse(key: 'source' | 'dir') {
   if (!dir) return
   if (key === 'source') source.value = dir
   else destDir.value = dir
-  clearError(key)
+  checkPath(key)
 }
 
 // 字段后面跟的错误，改输入就收掉
@@ -91,6 +91,17 @@ function validate(key: TabKey, cross = true): boolean {
     if (cross && src && inside(dst, src)) return setError('destDir', '归档在源目录里面，换一个位置')
   }
   return true
+}
+
+function checkPath(key: 'source' | 'dir') {
+  const field = key === 'source' ? 'source' : 'destDir'
+  const other = key === 'source' ? 'destDir' : 'source'
+  const touched = !!errors.value[field] || !!errors.value[other]
+  clearError(field)
+  clearError(other)
+  saveError.value = ''
+  const value = key === 'source' ? source.value : destDir.value
+  if (value.trim() || touched) validate(key === 'source' ? 'source' : 'target')
 }
 
 // 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
@@ -254,7 +265,7 @@ onMounted(() => {
                   class="input"
                   :class="{ invalid: !!errors.source }"
                   placeholder="D:\docs"
-                  @input="clearError('source')"
+                  @input="checkPath('source')"
                 />
                 <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
               </div>
@@ -290,7 +301,7 @@ onMounted(() => {
                     class="input"
                     :class="{ invalid: !!errors.destDir }"
                     placeholder="E:\bak"
-                    @input="clearError('destDir')"
+                    @input="checkPath('dir')"
                   />
                   <button type="button" class="btn secondary" @click="browse('dir')">浏览…</button>
                 </div>
