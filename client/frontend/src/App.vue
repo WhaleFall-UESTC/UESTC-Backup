@@ -71,7 +71,7 @@ function cancelJob() {
 
 onMounted(() => {
   initJobs()
-  loadTasks().catch((e: ApiError) => notify('fail', '任务列表读不出来', e.message))
+  loadTasks().catch((e: ApiError) => notify('fail', '任务文件读不出来', e.message))
   loadHistory().catch((e: ApiError) => notify('fail', '运行记录读不出来', e.message))
 })
 </script>

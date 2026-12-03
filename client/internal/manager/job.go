@@ -84,6 +84,7 @@ type job struct {
 	prog    backup.Progress
 	result  *Result
 	cancel  context.CancelFunc
+	done    chan struct{}
 }
 
 // snapshotValue 取一份完整的作业状态，锁内使用；Result 结束后就不再变，可以带到锁外用
@@ -295,6 +296,7 @@ func runJob(ctx context.Context, j *job, exec func(ctx context.Context, emit fun
 	}
 	snap := j.snapshotValue()
 	jobsMu.Unlock()
+	close(j.done)
 	publish(snap)
 }
 
