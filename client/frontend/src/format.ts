@@ -14,6 +14,12 @@ export function fmtDur(seconds: number): string {
   return `${Math.floor(s / 60)} 分 ${s % 60} 秒`
 }
 
+export function fmtTime(at: number): string {
+  const d = new Date(at)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 export function rel(at: number): string {
   const m = Math.round((Date.now() - at) / 60000)
   if (m < 1) return '刚刚'

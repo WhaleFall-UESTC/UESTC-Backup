@@ -52,6 +52,12 @@ type TasksReply struct {
 	Tasks []tasks.Task `json:"tasks"`
 }
 
+// HistoryReply 是运行记录列表的返回值
+type HistoryReply struct {
+	Reply
+	History []manager.RunRecord `json:"history"`
+}
+
 // JobReply 是起作业的返回值，成功时带作业号
 type JobReply struct {
 	Reply
@@ -81,6 +87,18 @@ func (a *App) ListTasks() TasksReply {
 		list = []tasks.Task{}
 	}
 	return TasksReply{Tasks: list}
+}
+
+// ListHistory 读出最近 200 条运行记录，最新的在最前面
+func (a *App) ListHistory() HistoryReply {
+	list, err := manager.ListHistory()
+	if err != nil {
+		return HistoryReply{Reply: reply(err)}
+	}
+	if list == nil {
+		list = []manager.RunRecord{}
+	}
+	return HistoryReply{History: list}
 }
 
 // AddTask 新增一条任务，名字重复或校验不过时报错

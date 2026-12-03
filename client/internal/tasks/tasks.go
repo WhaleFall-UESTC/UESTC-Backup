@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 // Task 是一条备份任务。口令不落盘，Encrypted 只记这个任务加密，跑的时候口令单独给
 type Task struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Source      string `json:"source"`
 	Destination string `json:"destination"`
@@ -22,7 +24,7 @@ type Task struct {
 	Encrypted   bool   `json:"encrypted"`
 }
 
-// Load 读出任务列表；文件不存在时是空列表。字段名不认识按坏配置报错
+// Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
 func Load(path string) ([]Task, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -40,6 +42,11 @@ func Load(path string) ([]Task, error) {
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errs.New(errs.InvalidArgument).At(path)
+	}
+	for _, t := range list {
+		if t.ID == "" {
+			return nil, errs.Newf(errs.InvalidArgument, "task %q has no ID", t.Name).At(path)
+		}
 	}
 	return list, nil
 }
@@ -77,6 +84,7 @@ func Add(list []Task, t Task) ([]Task, error) {
 	if Find(list, t.Name) >= 0 {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
+	t.ID = rand.Text()
 	return append(list, t), nil
 }
 
@@ -96,6 +104,7 @@ func Update(list []Task, name string, t Task) ([]Task, error) {
 	if j := Find(list, t.Name); j >= 0 && j != i {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
+	t.ID = list[i].ID
 	list[i] = t
 	return list, nil
 }

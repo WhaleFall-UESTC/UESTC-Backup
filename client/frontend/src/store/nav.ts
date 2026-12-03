@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type PageKey = 'home' | 'editor' | 'restore' | 'settings' | 'about'
+export type PageKey = 'home' | 'editor' | 'restore' | 'settings' | 'about' | 'history'
 
 // 当前页，壳和页面都从这里改
 export const currentPage = ref<PageKey>('home')
@@ -13,4 +13,11 @@ export function openEditor(name = '') {
   editingName.value = name
   editorSeq.value++
   currentPage.value = 'editor'
+}
+
+export const historyTaskID = ref('')
+
+export function openTaskHistory(id: string) {
+  historyTaskID.value = id
+  currentPage.value = 'history'
 }

@@ -114,6 +114,7 @@ async function save() {
     return
   }
   const t: Task = {
+    id: editing.value?.id ?? '',
     name: name.value.trim(),
     source: source.value.trim(),
     destination: dest.value,

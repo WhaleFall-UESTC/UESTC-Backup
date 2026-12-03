@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Task } from '../api'
-import { lastRuns } from '../store/tasks'
+import { lastRunForTask } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, phaseLine, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ task: Task }>()
-defineEmits<{ backup: []; cancel: []; edit: [] }>()
+defineEmits<{ backup: []; cancel: []; edit: []; history: [] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
-const run = computed(() => lastRuns.value[props.task.name])
+const run = computed(() => lastRunForTask(props.task))
 
 // 这个任务有备份作业在跑时，四行信息换成进度，按钮换成取消
 const running = computed(() => {
@@ -51,6 +51,9 @@ const pct = computed(() => {
       <StatusPill :run="run" />
     </div>
     <div class="task-actions">
+      <button type="button" class="btn sm ghost icon" aria-label="运行记录" title="运行记录" @click="$emit('history')">
+        <svg class="ico sm"><use href="#i-clock" /></svg>
+      </button>
       <button v-if="running" type="button" class="btn sm secondary" @click="$emit('cancel')">
         <svg class="ico sm"><use href="#i-stop" /></svg>取消
       </button>

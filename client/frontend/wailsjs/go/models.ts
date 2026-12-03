@@ -1,5 +1,39 @@
 export namespace main {
 	
+	export class HistoryReply {
+	    code: number;
+	    message?: string;
+	    history: manager.RunRecord[];
+
+	    static createFrom(source: any = {}) {
+	        return new HistoryReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.history = this.convertValues(source["history"], manager.RunRecord);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class JobReply {
 	    code: number;
 	    message?: string;
@@ -129,11 +163,70 @@ export namespace manager {
 		    return a;
 		}
 	}
+	export class RunRecord {
+	    id: string;
+	    time: number;
+	    kind: string;
+	    task_id?: string;
+	    task?: string;
+	    archive?: string;
+	    state: string;
+	    files: number;
+	    bytes: number;
+	    renamed: number;
+	    skipped: number;
+	    duration: number;
+	    skips: SkipInfo[];
+	    error?: string;
+	    code: number;
+
+	    static createFrom(source: any = {}) {
+	        return new RunRecord(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.time = source["time"];
+	        this.kind = source["kind"];
+	        this.task_id = source["task_id"];
+	        this.task = source["task"];
+	        this.archive = source["archive"];
+	        this.state = source["state"];
+	        this.files = source["files"];
+	        this.bytes = source["bytes"];
+	        this.renamed = source["renamed"];
+	        this.skipped = source["skipped"];
+	        this.duration = source["duration"];
+	        this.skips = this.convertValues(source["skips"], SkipInfo);
+	        this.error = source["error"];
+	        this.code = source["code"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	
 	export class Snapshot {
 	    id: string;
 	    kind: string;
 	    state: string;
+	    task_id: string;
 	    task: string;
 	    phase: string;
 	    path: string;
@@ -152,6 +245,7 @@ export namespace manager {
 	        this.id = source["id"];
 	        this.kind = source["kind"];
 	        this.state = source["state"];
+	        this.task_id = source["task_id"];
 	        this.task = source["task"];
 	        this.phase = source["phase"];
 	        this.path = source["path"];
@@ -186,6 +280,7 @@ export namespace manager {
 export namespace tasks {
 	
 	export class Task {
+	    id: string;
 	    name: string;
 	    source: string;
 	    destination: string;
@@ -198,6 +293,7 @@ export namespace tasks {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.source = source["source"];
 	        this.destination = source["destination"];

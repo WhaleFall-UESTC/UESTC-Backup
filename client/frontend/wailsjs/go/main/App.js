@@ -18,6 +18,10 @@ export function GetJobs() {
   return window['go']['main']['App']['GetJobs']();
 }
 
+export function ListHistory() {
+  return window['go']['main']['App']['ListHistory']();
+}
+
 export function ListTasks() {
   return window['go']['main']['App']['ListTasks']();
 }

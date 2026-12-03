@@ -4,6 +4,7 @@ import * as api from '../api'
 import type { Snapshot } from '../api'
 import { fmtSize, fmtDur, kindLabel } from '../format'
 import { recordRun } from './tasks'
+import { loadHistory } from './history'
 import { notify } from './notices'
 
 // 同一时间只有一个作业，current 是它的最新快照；结束的那一帧交给记录和通知，然后清掉
@@ -17,6 +18,7 @@ function apply(s: Snapshot) {
   currentJob.value = null
   recordFinished(s)
   announce(s)
+  loadHistory().catch((e) => notify('warn', '运行记录读不出来', e instanceof Error ? e.message : String(e)))
 }
 
 // 备份的结果记到任务名下，首页的状态药丸用它；校验和还原没有对应的任务。
@@ -24,14 +26,14 @@ function apply(s: Snapshot) {
 function recordFinished(s: Snapshot) {
   if (s.kind !== 'backup' || !s.task) return
   if (s.state === 'cancelled') {
-    recordRun(s.task, { state: 'cancel', at: Date.now() })
+    recordRun(s.task_id, { state: 'cancel', at: Date.now() })
     return
   }
   const r = s.result
   if (!r) return
   const skips = (r.skips ?? []).map((k) => ({ path: k.path, reason: k.reason }))
-  recordRun(s.task, {
-    state: r.code === 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
+  recordRun(s.task_id, {
+    state: r.code === 0 || skips.length > 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
     at: Date.now(),
     durationNs: r.duration,
     error: r.code === 0 ? undefined : r.message,
@@ -48,10 +50,12 @@ function announce(s: Snapshot) {
     return
   }
   if (!r) return
-  if (r.code !== 0) {
-    notify('fail', `${kind}失败`, `「${s.task}」：${r.message}`)
-  } else if (r.skipped > 0) {
+  if (r.skipped > 0 && s.state === 'done') {
     notify('warn', '备份完成，有跳过', `「${s.task}」跳过了 ${r.skipped} 个文件。`, r.skips)
+  } else if (r.code !== 0) {
+    notify('fail', `${kind}失败`, `「${s.task}」：${r.message}`)
+  } else if (r.message) {
+    notify('warn', `${kind}完成，但记录未保存`, r.message)
   } else {
     notify('ok', s.kind === 'backup' ? '备份完成' : '校验通过', `「${s.task}」：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
   }

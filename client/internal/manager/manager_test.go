@@ -2,6 +2,7 @@ package manager
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -54,7 +55,11 @@ func TestTaskAddAndList(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 2 || list[0] != a || list[1] != b {
+	if len(list) != 2 {
+		t.Fatalf("ListTasks() = %+v, want two tasks", list)
+	}
+	a.ID, b.ID = list[0].ID, list[1].ID
+	if list[0] != a || list[1] != b {
 		t.Errorf("ListTasks() = %+v, want [a encrypted, b]", list)
 	}
 }
@@ -79,7 +84,11 @@ func TestTaskSaveAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 2 || list[1] != c {
+	if len(list) != 2 {
+		t.Fatalf("SaveTask() renamed b to c, but ListTasks() = %+v", list)
+	}
+	c.ID = list[1].ID
+	if list[1] != c {
 		t.Errorf("SaveTask() renamed b to c, but ListTasks() = %+v", list)
 	}
 
@@ -92,6 +101,29 @@ func TestTaskSaveAndDelete(t *testing.T) {
 	}
 	if len(list) != 1 || list[0] != c {
 		t.Errorf("ListTasks() after DeleteTask() = %+v, want only c", list)
+	}
+}
+
+// 缺少 ID 的旧格式直接报错，不会被自动改写
+func TestListTasksRejectsMissingID(t *testing.T) {
+	useTempConfig(t)
+	path, err := TasksPath()
+	if err != nil {
+		t.Fatalf("TasksPath() error = %v", err)
+	}
+	old := `[{"name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ListTasks(); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Errorf("ListTasks() error = %v, want errs.ErrInvalidArgument", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	if string(data) != old {
+		t.Error("ListTasks() rewrote the invalid task file")
 	}
 }
 
@@ -117,7 +149,11 @@ func TestTaskServiceRejectsBadChanges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTasks() error = %v", err)
 	}
-	if len(list) != 1 || list[0] != a {
+	if len(list) != 1 {
+		t.Fatalf("ListTasks() after the rejected changes = %+v, want only a", list)
+	}
+	a.ID = list[0].ID
+	if list[0] != a {
 		t.Errorf("ListTasks() after the rejected changes = %+v, want only a", list)
 	}
 }

@@ -1468,6 +1468,154 @@ td:last-child {
   text-align: right;
 }
 
+/* 页签 */
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  height: 40px;
+  margin-bottom: -1px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--g500);
+}
+
+.tabs button:hover {
+  color: var(--g900);
+}
+
+.tabs button.active {
+  color: var(--violet);
+  border-bottom-color: var(--violet);
+}
+
+.page-head {
+  margin-bottom: 16px;
+}
+
+.section-label {
+  margin: 24px 0 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: var(--g500);
+  letter-spacing: 0.06em;
+}
+
+.task.head .task-text {
+  max-width: none;
+  flex: 1;
+}
+
+/* 运行记录的一条，点开看明细 */
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-entry {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.log-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+}
+
+.log-toggle:hover {
+  background: var(--g50);
+}
+
+.log-toggle .ico {
+  color: var(--g400);
+  transition: transform 0.15s;
+}
+
+.log-toggle.open .ico {
+  transform: rotate(180deg);
+}
+
+.log-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.log-dot.warn {
+  background: var(--warn);
+}
+
+.log-dot.fail {
+  background: var(--fail);
+}
+
+.log-dot.cancel {
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--g400);
+}
+
+.log-time {
+  flex: none;
+  color: var(--g500);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-summary {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.log-content {
+  padding: 4px 16px 16px 38px;
+  border-top: 1px solid var(--g100);
+}
+
+.run-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.run-detail > div {
+  display: flex;
+  gap: 16px;
+}
+
+.run-detail dt {
+  width: 72px;
+  flex: none;
+  color: var(--g500);
+}
+
+.run-detail dd {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
 /* 编辑页：新建任务和编辑任务共用 */
 .editor-header {
   margin-bottom: 28px;

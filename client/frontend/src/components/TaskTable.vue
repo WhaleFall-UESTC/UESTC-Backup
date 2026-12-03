@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Task, Snapshot } from '../api'
-import { lastRuns, type TaskRun } from '../store/tasks'
+import { lastRunForTask, type TaskRun } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
-defineEmits<{ backup: [Task]; cancel: []; edit: [Task] }>()
+defineEmits<{ backup: [Task]; cancel: []; edit: [Task]; history: [Task] }>()
 
 const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
 
@@ -25,7 +25,7 @@ interface Row {
 
 const rows = computed<Row[]>(() =>
   props.tasks.map((t) => {
-    const run = lastRuns.value[t.name]
+    const run = lastRunForTask(t)
     const j = currentJob.value
     const running = j && j.kind === 'backup' && j.task === t.name ? j : null
     const pct = running && running.total_files ? (running.done_files / running.total_files) * 100 : 0
@@ -59,7 +59,7 @@ const rows = computed<Row[]>(() =>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="r in rows" :key="r.task.name" :class="{ running: r.running }">
+        <tr v-for="r in rows" :key="r.task.id" :class="{ running: r.running }">
           <td>
             <div class="cell-main">{{ r.task.name }}</div>
             <span class="cell-sub">{{ r.sub }}</span>
@@ -78,6 +78,9 @@ const rows = computed<Row[]>(() =>
           <td class="path" :title="r.task.destination">{{ r.task.destination }}</td>
           <td><StatusPill :run="r.run" /></td>
           <td class="actions">
+            <button type="button" class="btn sm ghost icon" aria-label="运行记录" title="运行记录" @click="$emit('history', r.task)">
+              <svg class="ico sm"><use href="#i-clock" /></svg>
+            </button>
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>
             <template v-else>
               <button type="button" class="btn sm primary icon" aria-label="立即备份" @click="$emit('backup', r.task)">
