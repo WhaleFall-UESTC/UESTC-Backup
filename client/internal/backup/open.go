@@ -24,6 +24,20 @@ type header struct {
 
 // readHeader 读公共头并校验魔数、版本和算法；加密归档连扩展头一起读
 func readHeader(r io.Reader, path string) (header, error) {
+	h, err := readPublicHeader(r, path)
+	if err != nil {
+		return header{}, err
+	}
+	if h.algorithm == AlgorithmAES {
+		if err := h.readEnc(r, path); err != nil {
+			return header{}, err
+		}
+	}
+	return h, nil
+}
+
+// readPublicHeader 只读 24 字节公共头，校验魔数、版本和算法
+func readPublicHeader(r io.Reader, path string) (header, error) {
 	var h header
 	h.raw = make([]byte, archiveHeaderSize)
 	n, err := io.ReadFull(r, h.raw)
@@ -42,11 +56,6 @@ func readHeader(r io.Reader, path string) (header, error) {
 	}
 	h.dataOffset = int64(binary.LittleEndian.Uint64(h.raw[8:16]))
 	h.crc = binary.LittleEndian.Uint64(h.raw[16:24])
-	if h.algorithm == AlgorithmAES {
-		if err := h.readEnc(r, path); err != nil {
-			return header{}, err
-		}
-	}
 	return h, nil
 }
 
