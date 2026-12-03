@@ -12,7 +12,7 @@ let store: typeof import('../src/store/notices.ts')
 before(async () => {
   server = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)),
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, ws: false },
     appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
   })
@@ -45,4 +45,18 @@ test('打开历史面板时同一条通知只显示一次', async () => {
   const opened = await renderToString(createSSRApp(NoticeHub))
   assert.equal(opened.split('unique-notice').length - 1, 1)
   assert.equal(opened.includes('floating'), false)
+})
+
+test('全部关闭后通知弹窗一起收起', async () => {
+  store.notify('ok', '第一条')
+  store.notify('warn', '第二条')
+  store.hubOpen.value = true
+
+  store.dismissAll()
+  const html = await renderToString(createSSRApp(NoticeHub))
+
+  assert.equal(store.hubOpen.value, false)
+  assert.equal(store.noticeToast.value, 0)
+  assert.equal(store.notices.value.length, 0)
+  assert.equal(html.includes('hub-panel'), false)
 })

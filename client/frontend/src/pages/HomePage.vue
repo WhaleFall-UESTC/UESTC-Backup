@@ -8,7 +8,7 @@ import * as api from '../api'
 import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
-import { currentPage, openDeleteTask, openEditor, openTaskHistory } from '../store/nav'
+import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
@@ -16,6 +16,7 @@ import TaskCard from '../components/TaskCard.vue'
 import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
 import TaskActionsDialog from '../components/TaskActionsDialog.vue'
+import DeleteTaskDialog from '../components/DeleteTaskDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
 
@@ -24,6 +25,11 @@ const shown = computed(() => {
   if (!q) return tasks.value
   return tasks.value.filter((t) => [t.name, t.source, t.destination].some((s) => s.toLowerCase().includes(q)))
 })
+
+// 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交
+function updateTaskQuery(event: Event) {
+  taskQuery.value = (event.target as HTMLInputElement).value
+}
 
 function busyTip() {
   notify('warn', '有作业正在进行', '等它结束再来。')
@@ -124,11 +130,11 @@ function askMore(t: Task) {
       task: t,
       onRestore: () => {
         closeModal()
-        currentPage.value = 'restore'
+        openRestoreTask(t.id)
       },
       onDelete: () => {
         closeModal()
-        openDeleteTask(t.id)
+        openModal(DeleteTaskDialog, { task: t })
       },
       onVerify: () => {
         closeModal()
@@ -192,7 +198,7 @@ function cancelRunning() {
         <div class="list-tools">
           <div class="search">
             <svg class="ico sm"><use href="#i-search" /></svg>
-            <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" />
+            <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" @input="updateTaskQuery" />
           </div>
           <div class="segmented" role="group" aria-label="视图">
             <button type="button" :class="{ active: homeView === 'list' }" @click="homeView = 'list'">

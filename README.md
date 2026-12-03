@@ -1,0 +1,222 @@
+# UESTC-Backup
+
+UESTC-Backup 是一个面向 Windows 的本地目录备份工具，供需要自行管理备份文件的用户使用。
+
+
+![home](docs/img/home.png)
+
+- **本地目录备份。** 把整个目录树打包成单个 `.dbkp` 归档，支持打包、校验和还原。
+- **自研格式与算法。** `.dbkp` 容器、Huffman 和 LZ77 压缩均在项目内实现，加密前先压缩。
+- **加密与完整性校验。** 使用 AES-256-CBC、PBKDF2-HMAC-SHA256 和 HMAC-SHA256，文件与归档使用 CRC-64/ECMA 校验。
+- **两种使用方式。** 提供 CLI 和 Wails + Vue 3 桌面界面，共用同一套备份引擎。
+
+## 快速开始
+
+先运行命令行，确认备份、校验和还原流程可用。需要 Go 1.26.0 或更高版本。
+
+在仓库根目录执行：
+
+```bash
+mkdir demo-data
+echo "UESTC-Backup" > demo-data/hello.txt
+
+cd client
+go run ./cmd/backup pack -algo lz77 ../demo-data ../demo.dbkp
+go run ./cmd/backup verify ../demo.dbkp
+go run ./cmd/backup unpack ../demo.dbkp ../restored
+```
+
+命令输出类似：
+
+```text
+已打包 1 个节点到 ../demo.dbkp（算法 lz77），跳过 0 个
+../demo.dbkp 校验通过
+已还原 1 个文件到 ../restored，跳过 0 个，改名 0 个
+```
+
+还原后的文件位于 `restored/hello.txt`。
+
+> [!WARNING]
+> 当前每次备份都会覆盖任务指定的 `.dbkp` 文件，不会保留历史版本。重要数据请另行保留旧归档。
+
+### 加密备份
+
+在仓库根目录将口令写入一个仅自己可读的文本文件，例如 `password.txt`，然后执行：
+
+```bash
+cd client
+go run ./cmd/backup pack -algo lz77 -password-file ../password.txt ../demo-data ../secure.dbkp
+go run ./cmd/backup verify -password-file ../password.txt ../secure.dbkp
+go run ./cmd/backup unpack -password-file ../password.txt ../secure.dbkp ../secure-restored
+```
+
+口令不要写进任务文件，也不要提交到仓库。命令行直接使用 `-password` 会进入 shell 历史或进程参数，优先使用 `-password-file`。
+
+## 从哪里开始
+
+- **先验证备份引擎**：使用上面的 CLI 快速开始。
+- **使用图形界面**：按下文安装依赖并运行 `wails dev`。
+- **查看实现**：从 `client/internal/backup/` 看归档、压缩、加密和还原，从 `client/internal/manager/` 看任务、作业和历史记录。
+
+## 图形界面
+
+界面当前支持任务管理、立即备份、归档校验、归档浏览、选择性还原、冲突策略、进度显示、取消作业和运行记录。
+
+### 环境要求
+
+- Windows 10/11，并安装 WebView2 Runtime
+- Go 1.26.0 或更高版本
+- Node.js 24 和 npm
+- Wails CLI v2.17.1
+
+安装匹配版本的 Wails CLI：
+
+```bash
+go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+```
+
+### 开发运行
+
+在仓库根目录执行：
+
+```bash
+cd client/frontend
+npm ci
+npm run build
+cd ..
+wails dev
+```
+
+### 构建 Windows 程序
+
+在仓库根目录执行：
+
+```bash
+cd client
+wails build
+```
+
+可执行文件输出到 `client/build/bin/`。Wails 构建默认目标为 `windows/amd64`。
+
+## 命令行用法
+
+在 `client/` 目录下运行 `go run ./cmd/backup --help` 可以查看完整用法。
+
+| 命令 | 用途 |
+|---|---|
+| `backup pack` | 扫描目录并生成 `.dbkp` 归档 |
+| `backup unpack` | 校验并还原归档 |
+| `backup verify` | 校验归档及文件内容 |
+| `backup task add/list/remove/run` | 管理本地备份任务 |
+
+`pack` 默认使用 LZ77；也可以传入 `-algo none` 或 `-algo huffman`。压缩结果不比原归档小时，会自动保留未压缩版本。
+
+`unpack` 的 `-on-conflict` 支持四种策略：
+
+- `fail`：目标目录非空时停止，默认值
+- `overwrite`：覆盖同名文件
+- `skip`：保留目标目录中的同名文件
+- `rename`：将冲突文件改名另存
+
+在仓库根目录执行任务示例：
+
+```bash
+cd client
+go run ./cmd/backup task add -name demo -source ../demo-data -dest ../demo.dbkp -algo lz77
+go run ./cmd/backup task list
+go run ./cmd/backup task run demo
+```
+
+CLI 任务默认保存在当前目录的 `tasks.json`，可以通过 `-config` 指定其他路径。GUI 任务和运行记录保存在用户配置目录（Windows 为 `%AppData%\UESTC-Backup\`）。任务文件不保存口令；加密任务运行时必须提供口令。
+
+## 当前能力与限制
+
+### 已实现
+
+- 目录树扫描、普通文件备份、空目录和中文路径处理
+- 自研 `.dbkp` 容器，记录路径、节点类型、大小、权限位和修改时间
+- 自研 Huffman 与 LZ77 压缩，支持不压缩
+- AES-256-CBC 加密，随机盐和 IV，PBKDF2-HMAC-SHA256 派生密钥
+- CRC-64/ECMA 文件校验和归档校验，加密归档额外使用 HMAC-SHA256
+- 整份还原、GUI 单文件或子目录选择、四种冲突策略
+- 扫描或读取失败时记录跳过项；CLI 以非零退出码表示部分备份
+- Wails 桌面界面的任务管理、进度、取消、通知和最近 200 条运行记录
+
+### 尚未实现
+
+- 增量备份、块级去重、历史版本和保留策略
+- 定时备份、实时备份、文件筛选和 dry-run
+- 网盘目标、用户系统、TLS 传输和服务端块存储
+- 符号链接还原；管道、socket、设备文件和 Windows 目录联接会跳过
+- 设置页、第三方库清单和系统信息页
+
+## 项目结构
+
+```text
+client/
+  cmd/backup/          命令行入口
+  internal/
+    backup/            归档、扫描、压缩、加密、校验和还原
+    huffman/           自研 Huffman 编解码
+    lz77/              自研 LZ77 编解码
+    aescbc/            AES-CBC、PBKDF2 和 HMAC
+    manager/           任务、作业、历史和 GUI 绑定层
+    tasks/             任务文件模型与校验
+  frontend/            Vue 3 + Vite 前端
+  wails.json           Wails 配置
+server/
+  main.go              HTTP 服务入口
+  store.go             存储骨架
+docs/                  课程资料、规范和设计文档
+```
+
+`.dbkp` 的字段布局见 [archive.go](client/internal/backup/archive.go)。
+
+## 开发检查
+
+在仓库根目录执行：
+
+```bash
+cd client
+go test ./... -count=1
+
+cd ../server
+go test ./... -count=1
+
+cd ../client/frontend
+npm test
+npx vue-tsc --noEmit
+```
+
+CI 还会执行 `gofmt`、`go vet` 和前端生产构建，配置见 [lint.yml](.github/workflows/lint.yml)。
+
+## 服务端
+
+服务端目前是骨架，只提供健康检查和存储接口占位，不参与客户端的本地备份流程。在仓库根目录执行：
+
+```bash
+cd server
+go run .
+```
+
+另开终端检查：
+
+```bash
+curl http://localhost:8080/healthz
+```
+
+输出：
+
+```text
+OK
+```
+
+## 文档与反馈
+
+- [课程资料索引](docs/README.md)
+- [期末要求速查](docs/课程期末要求速查.md)
+- [得分点清单](docs/得分点清单.md)
+- [编码工作流](docs/编码工作流.md)
+- [问题反馈](https://github.com/WhaleFall-UESTC/UESTC-Backup/issues)
+
+项目处于课程开发阶段，CLI 和本地备份 GUI 已可用，服务端与高级备份功能尚未完成。

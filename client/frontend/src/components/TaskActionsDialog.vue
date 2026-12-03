@@ -23,7 +23,7 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
           </button>
           <button type="button" class="action danger" @click="$emit('delete')">
             <svg class="ico"><use href="#i-trash" /></svg>
-            <span class="action-text"><strong>删除</strong><span>只删任务，归档文件留着。</span></span>
+            <span class="action-text"><strong>删除</strong><span>删除任务，并可选择删除归档文件。</span></span>
           </button>
         </div>
       </div>

@@ -41,4 +41,5 @@ export function dismiss(id: number) {
 export function dismissAll() {
   dismissToast()
   notices.value = []
+  hubOpen.value = false
 }
