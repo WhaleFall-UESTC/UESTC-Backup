@@ -20,6 +20,20 @@ export type Snapshot = manager.Snapshot
 export type JobResult = manager.Result
 export type SkipInfo = manager.SkipInfo
 export type RunRecord = manager.RunRecord
+export type Settings = manager.Settings
+
+export interface SettingsInfo {
+  settings: Settings
+  tasks_path: string
+  history_path: string
+}
+
+export interface AppInfo {
+  version: string
+  os: string
+  arch: string
+  config_dir: string
+}
 
 export interface ArchiveInfo {
   encrypted: boolean
@@ -53,6 +67,28 @@ export async function listHistory(): Promise<RunRecord[]> {
   const r = await app.ListHistory()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.history
+}
+
+export async function getSettings(): Promise<SettingsInfo> {
+  const r = await app.GetSettings()
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return { settings: r.settings, tasks_path: r.tasks_path, history_path: r.history_path }
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+  const r = await app.SaveSettings(settings)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
+export async function getAppInfo(): Promise<AppInfo> {
+  const r = await app.GetAppInfo()
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return { version: r.version, os: r.os, arch: r.arch, config_dir: r.config_dir }
+}
+
+export async function openFolder(path: string): Promise<void> {
+  const r = await app.OpenFolder(path)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
 export async function inspectArchive(path: string): Promise<ArchiveInfo> {
