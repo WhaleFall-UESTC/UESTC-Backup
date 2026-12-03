@@ -119,9 +119,10 @@ type encoder struct {
 	base int    // buf[0] 对应的输入偏移
 	end  int    // 已读入数据的结束偏移
 	eof  bool
-	lit  []byte // 攒着还没写的字面量
-	head []int  // 哈希桶，存最近的绝对位置
-	prev []int  // 同一哈希的上一处位置，按窗口大小取环形下标
+	lit  []byte  // 攒着还没写的字面量
+	tok  [4]byte // 复用的匹配记号缓冲，发一次匹配分配一次太亏
+	head []int   // 哈希桶，存最近的绝对位置
+	prev []int   // 同一哈希的上一处位置，按窗口大小取环形下标
 }
 
 func newEncoder(r io.Reader, w io.Writer) *encoder {
@@ -263,11 +264,11 @@ func (e *encoder) emitLiterals() error {
 }
 
 func (e *encoder) emitMatch(dist, length int) error {
-	var token [4]byte
-	token[0] = tagMatch
-	binary.LittleEndian.PutUint16(token[1:], uint16(dist))
-	token[3] = byte(length - minMatch)
-	if _, err := e.w.Write(token[:]); err != nil {
+	tok := e.tok[:]
+	tok[0] = tagMatch
+	binary.LittleEndian.PutUint16(tok[1:], uint16(dist))
+	tok[3] = byte(length - minMatch)
+	if _, err := e.w.Write(tok); err != nil {
 		return errs.Wrap(err, errs.IO)
 	}
 	return nil
