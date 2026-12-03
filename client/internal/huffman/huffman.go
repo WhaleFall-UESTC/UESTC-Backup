@@ -91,11 +91,45 @@ func encodeHeader(freq *[symbolCount]uint64, size uint64, codes *[symbolCount]st
 	return header
 }
 
+// code 是查表用的码：bits 按高位在前存码值，n 是位数。n 为 0 表示码长超过
+// maxFastBits，写的时候回退到逐 bit
+type code struct {
+	bits uint64
+	n    uint8
+}
+
+// maxFastBits 是查表码的位数上限：累加器写完一个码最多剩 7 位，加上它不能越过 64
+const maxFastBits = 56
+
+// compileCodes 把位串码表编成查表码，超过 maxFastBits 位的不编；
+// 没用到的符号不在表里，两边路径都是空操作
+func compileCodes(codes *[symbolCount]string) *[symbolCount]code {
+	var fast [symbolCount]code
+	for b, s := range codes {
+		if len(s) > maxFastBits {
+			continue
+		}
+		var bits uint64
+		for i := 0; i < len(s); i++ {
+			bits = bits<<1 | uint64(s[i]-'0')
+		}
+		fast[b] = code{bits: bits, n: uint8(len(s))}
+	}
+	return &fast
+}
+
 // writeBits 把 r 按码表编成比特流
 func writeBits(r io.Reader, bitsw *bitWriter, codes *[symbolCount]string) error {
+	fast := compileCodes(codes)
 	return eachChunk(r, func(p []byte) error {
 		for _, b := range p {
-			if err := bitsw.write(codes[b]); err != nil {
+			if c := fast[b]; c.n != 0 {
+				if err := bitsw.write(c); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := bitsw.writeSlow(codes[b]); err != nil {
 				return err
 			}
 		}

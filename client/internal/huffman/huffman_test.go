@@ -1,11 +1,14 @@
 package huffman
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
 	"math/rand"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -91,6 +94,72 @@ func TestKnownExample(t *testing.T) {
 	}
 }
 
+// 四种符号、码长全是 2 位：累加器在各个状态下写查表码，位流都不能变
+func TestFourSymbolsBitStream(t *testing.T) {
+	encoded := roundTrip(t, []byte("AAAABBBBCCDD"))
+	if padding := encoded[paddingIndex]; padding != 0 {
+		t.Fatalf("padding = %d, want 0", padding)
+	}
+	if got, want := bitString(encoded[headerSize:], 24), "101010101111111100000101"; got != want {
+		t.Fatalf("bit stream = %s, want %s", got, want)
+	}
+}
+
+// TestCompileCodesBoundary maxFastBits 位以内的码进查表，再长一位就不编，
+// 写的时候走逐 bit
+func TestCompileCodesBoundary(t *testing.T) {
+	strs := &[symbolCount]string{}
+	strs['x'] = strings.Repeat("0", maxFastBits)
+	strs['y'] = strings.Repeat("1", maxFastBits+1)
+	fast := compileCodes(strs)
+	if fast['x'].n != maxFastBits {
+		t.Fatalf("%d-bit code lookup n = %d, want %d", maxFastBits, fast['x'].n, maxFastBits)
+	}
+	if fast['y'].n != 0 {
+		t.Fatalf("%d-bit code lookup n = %d, want 0", maxFastBits+1, fast['y'].n)
+	}
+}
+
+// TestWriteBitsLongCode 超长的码走逐 bit 路径，和查表码混着写，
+// 位流要跟逐 bit 写出来的完全一样
+func TestWriteBitsLongCode(t *testing.T) {
+	strs := &[symbolCount]string{}
+	strs['a'] = strings.Repeat("1", maxFastBits+1) // 57 位，进不了查表
+	strs['b'] = "01"
+	fast := compileCodes(strs)
+
+	// b a b a b：01 + 57 个 1 + 01 + 57 个 1 + 01 = 120 位，正好 15 字节
+	seq := []byte{'b', 'a', 'b', 'a', 'b'}
+	var out bytes.Buffer
+	bw := bufio.NewWriter(&out)
+	bitsw := &bitWriter{w: bw}
+	for _, b := range seq {
+		if c := fast[b]; c.n != 0 {
+			if err := bitsw.write(c); err != nil {
+				t.Fatalf("write %q: %v", b, err)
+			}
+			continue
+		}
+		if err := bitsw.writeSlow(strs[b]); err != nil {
+			t.Fatalf("writeSlow %q: %v", b, err)
+		}
+	}
+	if err := bitsw.flush(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if err := bw.Flush(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+
+	want := append([]byte{0x7f}, bytes.Repeat([]byte{0xff}, 6)...)
+	want = append(want, 0xef)
+	want = append(want, bytes.Repeat([]byte{0xff}, 6)...)
+	want = append(want, 0xfd)
+	if got := out.Bytes(); !bytes.Equal(got, want) {
+		t.Fatalf("bit stream = % x, want % x", got, want)
+	}
+}
+
 func TestEmptyInput(t *testing.T) {
 	encoded := roundTrip(t, nil)
 	if len(encoded) != headerSize {
@@ -150,6 +219,53 @@ func TestErrorsWrapIO(t *testing.T) {
 	valid := encode(t, []byte("hello"))
 	if err := Decompress(bytes.NewReader(valid), errWriter{err: boom}); !errors.Is(err, errs.ErrIO) {
 		t.Fatalf("Decompress write: err = %v, want i/o error", err)
+	}
+}
+
+// goldenInput 是一份做输出比对用的输入
+type goldenInput struct {
+	name string
+	data []byte
+}
+
+// goldenInputs 汇总做输出比对的输入：环境变量里的样本加上几种典型形态
+func goldenInputs(t *testing.T) []goldenInput {
+	t.Helper()
+	var inputs []goldenInput
+	for _, s := range benchSamples {
+		if s.path == "" {
+			continue
+		}
+		data, err := os.ReadFile(s.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs = append(inputs, goldenInput{s.name, data})
+	}
+	return append(inputs,
+		goldenInput{"random", randomBytes(1<<20, 5)},
+		goldenInput{"letters", randomLetters(1<<20, 6)},
+		goldenInput{"allbytes", allBytes()},
+		goldenInput{"single", bytes.Repeat([]byte{0x7f}, 1<<20)},
+		goldenInput{"empty", nil},
+	)
+}
+
+// TestDumpGolden 改编码器时用：HUFDIFF_DIR 设了就把各输入的压缩结果写到那个目录，
+// 改前后各跑一次，逐字节比对保证输出一位不变
+func TestDumpGolden(t *testing.T) {
+	dir := os.Getenv("HUFDIFF_DIR")
+	if dir == "" {
+		t.Skip("HUFDIFF_DIR not set")
+	}
+	for _, in := range goldenInputs(t) {
+		var out bytes.Buffer
+		if err := Compress(bytes.NewReader(in.data), &out); err != nil {
+			t.Fatalf("Compress %s: %v", in.name, err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, in.name+".huf"), out.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
