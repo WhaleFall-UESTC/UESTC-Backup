@@ -1,5 +1,41 @@
 export namespace main {
 	
+	export class ArchiveInfoReply {
+	    code: number;
+	    message?: string;
+	    encrypted: boolean;
+	    size: number;
+
+	    static createFrom(source: any = {}) {
+	        return new ArchiveInfoReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.encrypted = source["encrypted"];
+	        this.size = source["size"];
+	    }
+	}
+	export class ArchiveRecord {
+	    path: string;
+	    kind: number;
+	    size: number;
+	    mod_time: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ArchiveRecord(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.kind = source["kind"];
+	        this.size = source["size"];
+	        this.mod_time = source["mod_time"];
+	    }
+	}
 	export class HistoryReply {
 	    code: number;
 	    message?: string;
@@ -49,6 +85,40 @@ export namespace main {
 	        this.message = source["message"];
 	        this.job_id = source["job_id"];
 	    }
+	}
+	export class RecordsReply {
+	    code: number;
+	    message?: string;
+	    records: ArchiveRecord[];
+
+	    static createFrom(source: any = {}) {
+	        return new RecordsReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.records = this.convertValues(source["records"], ArchiveRecord);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class Reply {
 	    code: number;

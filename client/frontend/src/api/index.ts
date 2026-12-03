@@ -21,6 +21,18 @@ export type JobResult = manager.Result
 export type SkipInfo = manager.SkipInfo
 export type RunRecord = manager.RunRecord
 
+export interface ArchiveInfo {
+  encrypted: boolean
+  size: number
+}
+
+export interface ArchiveRecord {
+  path: string
+  kind: number
+  size: number
+  mod_time: string
+}
+
 // 绑定层把错误折进返回值的 code 里，非 0 就是失败；Promise 本身不会被拒绝
 export class ApiError extends Error {
   code: number
@@ -43,8 +55,26 @@ export async function listHistory(): Promise<RunRecord[]> {
   return r.history
 }
 
+export async function inspectArchive(path: string): Promise<ArchiveInfo> {
+  const r = await app.InspectArchive(path)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return { encrypted: r.encrypted, size: r.size }
+}
+
+export async function browseArchive(path: string, password: string): Promise<ArchiveRecord[]> {
+  const r = await app.BrowseArchive(path, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.records ?? []
+}
+
 export async function startBackup(name: string, password: string): Promise<string> {
   const r = await app.StartBackup(name, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
+export async function startRestore(archive: string, dst: string, password: string, conflict: number, only: string[]): Promise<string> {
+  const r = await app.StartRestore(archive, dst, password, conflict, only)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.job_id ?? ''
 }
@@ -67,6 +97,10 @@ export async function saveTask(name: string, task: Task): Promise<void> {
 // 目录选择框，用户取消时是空串
 export function pickFolder(title: string): Promise<string> {
   return app.PickFolder(title)
+}
+
+export function pickArchive(title: string): Promise<string> {
+  return app.PickArchive(title)
 }
 
 export function getJobs(): Promise<Snapshot[]> {

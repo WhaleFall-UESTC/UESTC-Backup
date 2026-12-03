@@ -238,31 +238,6 @@ type jobSpec struct {
 	archive string
 }
 
-// start 登记作业并异步运行，返回作业号；同一时间只跑一个，避免 Windows 覆盖正在读取的归档
-func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progress)) (*Result, error)) (string, error) {
-	jobsMu.Lock()
-	defer jobsMu.Unlock()
-	for _, other := range jobs {
-		if other.state == StateRunning {
-			return "", errs.Newf(errs.JobBusy, "job %s is still running", other.id)
-		}
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	nextJobID++
-	j := &job{
-		id:      fmt.Sprintf("job-%d", nextJobID),
-		kind:    spec.kind,
-		taskID:  spec.taskID,
-		task:    spec.task,
-		archive: spec.archive,
-		state:   StateRunning,
-		cancel:  cancel,
-	}
-	jobs[j.id] = j
-	go runJob(ctx, j, exec)
-	return j.id, nil
-}
-
 // progressThrottle 决定一条进度要不要发布：阶段变化必发，同一阶段至少隔 progressInterval。
 // 只被作业的 goroutine 触碰；now 可以替换，测试里用假时钟
 type progressThrottle struct {

@@ -9,6 +9,7 @@ import { notify } from './notices'
 
 // 同一时间只有一个作业，current 是它的最新快照；结束的那一帧交给记录和通知，然后清掉
 export const currentJob = ref<Snapshot | null>(null)
+export const lastJob = ref<Snapshot | null>(null)
 
 function apply(s: Snapshot) {
   if (s.state === 'running') {
@@ -16,6 +17,7 @@ function apply(s: Snapshot) {
     return
   }
   currentJob.value = null
+  lastJob.value = s
   recordFinished(s)
   announce(s)
   loadHistory().catch((e) => notify('warn', '运行记录读不出来', e instanceof Error ? e.message : String(e)))
@@ -46,18 +48,20 @@ function announce(s: Snapshot) {
   const kind = kindLabel(s.kind)
   const r = s.result
   if (s.state === 'cancelled') {
-    notify('cancel', `${kind}已取消`, `已取消「${s.task}」的${kind}，没有留下半截归档。`)
+    notify('cancel', `${kind}已取消`, s.task ? `已取消「${s.task}」的${kind}。` : `${kind}已取消。`)
     return
   }
   if (!r) return
+  const target = s.task ? `「${s.task}」：` : ''
   if (r.skipped > 0 && s.state === 'done') {
-    notify('warn', '备份完成，有跳过', `「${s.task}」跳过了 ${r.skipped} 个文件。`, r.skips)
+    notify('warn', `${kind}完成，有跳过`, `${target}跳过了 ${r.skipped} 个文件。`, r.skips)
   } else if (r.code !== 0) {
-    notify('fail', `${kind}失败`, `「${s.task}」：${r.message}`)
+    notify('fail', `${kind}失败`, `${target}${r.message}`)
   } else if (r.message) {
     notify('warn', `${kind}完成，但记录未保存`, r.message)
   } else {
-    notify('ok', s.kind === 'backup' ? '备份完成' : '校验通过', `「${s.task}」：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
+    const title = s.kind === 'verify' ? '校验通过' : `${kind}完成`
+    notify('ok', title, `${target}${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
   }
 }
 
@@ -72,6 +76,8 @@ export function initJobs() {
   api.getJobs().then((snaps) => {
     // 恢复查询和事件在赛跑，已经有更新的快照就别盖掉
     if (currentJob.value) return
-    currentJob.value = snaps.find((s) => s.state === 'running') ?? null
+    const running = snaps.find((s) => s.state === 'running')
+    if (running) currentJob.value = running
+    else if (!lastJob.value && snaps.length) lastJob.value = snaps[snaps.length - 1]
   })
 }
