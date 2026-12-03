@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Task } from '../api'
 
 const props = defineProps<{ task: Task; verb: string }>()
@@ -8,6 +8,16 @@ const emit = defineEmits<{ ok: [string]; close: [] }>()
 const pw = ref('')
 const error = ref('')
 const input = ref<HTMLInputElement>()
+const description = computed(() =>
+  props.verb === '校验'
+    ? `「${props.task.name}」的归档是加密的，校验时需要口令。`
+    : `「${props.task.name}」的归档是加密的，这次备份会重新加密归档。`,
+)
+const hint = computed(() =>
+  props.verb === '校验'
+    ? '口令只在这次使用，不保存。'
+    : '口令只在这次使用，不保存。备份时口令只要不为空就会拿去加密，输错了要拿错的口令才打得开归档。',
+)
 
 function submit() {
   if (!pw.value) {
@@ -23,7 +33,7 @@ onMounted(() => input.value?.focus())
 <template>
   <div>
     <h2>输入口令</h2>
-    <p>「{{ props.task.name }}」的归档是加密的，这次备份会重新加密归档。</p>
+    <p>{{ description }}</p>
     <div class="field">
       <input
         ref="input"
@@ -37,7 +47,7 @@ onMounted(() => input.value?.focus())
         @keydown.enter="submit"
         @input="error = ''"
       />
-      <span class="hint">口令只在这次使用，不保存。备份时口令只要不为空就会拿去加密，输错了要拿错的口令才打得开归档。</span>
+      <span class="hint">{{ hint }}</span>
       <span v-if="error" class="field-error">{{ error }}</span>
     </div>
     <div class="modal-actions">

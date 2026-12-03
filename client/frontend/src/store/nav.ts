@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-export type PageKey = 'home' | 'editor' | 'restore' | 'settings' | 'about' | 'history'
+export type PageKey = 'home' | 'editor' | 'restore' | 'settings' | 'about' | 'history' | 'delete'
 
 // 当前页，壳和页面都从这里改
 export const currentPage = ref<PageKey>('home')
@@ -20,4 +20,11 @@ export const historyTaskID = ref('')
 export function openTaskHistory(id: string) {
   historyTaskID.value = id
   currentPage.value = 'history'
+}
+
+export const deletingTaskID = ref('')
+
+export function openDeleteTask(id: string) {
+  deletingTaskID.value = id
+  currentPage.value = 'delete'
 }
