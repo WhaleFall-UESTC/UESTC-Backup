@@ -5,6 +5,7 @@ import { lastRunForTask, type TaskRun } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
+import PathLink from './PathLink.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
 defineEmits<{ backup: [Task]; cancel: []; edit: [Task]; more: [Task] }>()
@@ -74,8 +75,8 @@ const rows = computed<Row[]>(() =>
           </td>
           <td v-else>{{ r.lastOk }}</td>
           <td>{{ r.running ? '—' : r.duration }}</td>
-          <td class="path" :title="r.task.source">{{ r.task.source }}</td>
-          <td class="path" :title="r.task.destination">{{ r.task.destination }}</td>
+          <td><PathLink :path="r.task.source" label="源目录" /></td>
+          <td><PathLink :path="r.task.destination" label="归档所在目录" /></td>
           <td><StatusPill :run="r.run" /></td>
           <td class="actions">
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>

@@ -185,9 +185,9 @@ func (a *App) SaveTask(name string, task tasks.Task) Reply {
 	return reply(manager.SaveTask(name, task))
 }
 
-// DeleteTask 删掉一条任务，只删任务不删归档
-func (a *App) DeleteTask(name string) Reply {
-	return reply(manager.DeleteTask(name))
+// DeleteTask 删掉一条任务；removeArchive 为真时同时删除归档
+func (a *App) DeleteTask(name string, removeArchive bool) Reply {
+	return reply(manager.DeleteTask(name, removeArchive))
 }
 
 // StartBackup 起一个备份作业，成功时带作业号，进度和结果看事件

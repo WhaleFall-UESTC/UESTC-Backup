@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "test": "node --test tests/notices.test.ts tests/notice-hub.test.ts",
+    "test": "node --test tests/notices.test.ts tests/notice-hub.test.ts tests/home-search.test.ts tests/task-card-actions.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

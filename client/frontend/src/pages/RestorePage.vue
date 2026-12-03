@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import * as api from '../api'
 import type { ArchiveInfo, ArchiveRecord, Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
-import { currentPage } from '../store/nav'
+import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -38,6 +38,7 @@ const where = ref<'original' | 'other'>('original')
 const target = ref('')
 const targetError = ref('')
 const conflict = ref(2)
+const starting = ref(false)
 const jobId = ref('')
 const resultSnapshot = ref<Snapshot | null>(null)
 const logLines = ref<string[]>([])
@@ -54,7 +55,7 @@ const displayJob = computed(() => {
   if (resultSnapshot.value?.id === jobId.value) return resultSnapshot.value
   return null
 })
-const running = computed(() => displayJob.value?.state === 'running')
+const running = computed(() => starting.value || displayJob.value?.state === 'running')
 const result = computed(() => displayJob.value?.result ?? null)
 const progressPct = computed(() => {
   const j = displayJob.value
@@ -62,7 +63,7 @@ const progressPct = computed(() => {
 })
 const progressIndeterminate = computed(() => {
   const j = displayJob.value
-  return !!j && (!j.total_files || isIndeterminate(j))
+  return starting.value || (!!j && (!j.total_files || isIndeterminate(j)))
 })
 const resultTitle = computed(() => {
   const state = displayJob.value?.state
@@ -214,15 +215,19 @@ async function startRestore() {
     return
   }
   loading.value = true
+  starting.value = true
+  jobId.value = ''
+  resultSnapshot.value = null
+  logLines.value = []
+  view.value = 'progress'
   try {
     const id = await api.startRestore(current.path, dst, password.value, conflict.value, selection.value.only)
     jobId.value = id
     lastRestoreJobId = id
-    resultSnapshot.value = null
-    logLines.value = []
-    view.value = 'progress'
     syncJob()
   } catch (e) {
+    starting.value = false
+    view.value = 'flow'
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) busyTip()
     else notify('fail', '还原启动失败', e instanceof Error ? e.message : String(e))
   } finally {
@@ -235,6 +240,7 @@ function cancelRestore() {
 }
 
 function again() {
+  starting.value = false
   resultSnapshot.value = null
   jobId.value = ''
   logLines.value = []
@@ -243,6 +249,7 @@ function again() {
 }
 
 function retryPassword() {
+  starting.value = false
   resultSnapshot.value = null
   jobId.value = ''
   records.value = []
@@ -260,6 +267,7 @@ function goHome() {
 function showRunning() {
   const job = currentJob.value
   if (!job || job.kind !== 'restore') return
+  starting.value = false
   jobId.value = job.id
   lastRestoreJobId = job.id
   resultSnapshot.value = null
@@ -315,13 +323,25 @@ function loadTaskInfo() {
 
 watch(tasks, loadTaskInfo, { immediate: true })
 watch([currentJob, lastJob], syncJob, { deep: true })
-watch(displayJob, appendLog, { deep: true })
+watch(displayJob, (snapshot) => {
+  if (snapshot) starting.value = false
+  appendLog()
+}, { deep: true })
 
 onMounted(() => {
+  const requestedTaskID = restoreTaskID.value
+  restoreTaskID.value = ''
   const job = currentJob.value
   if (job?.kind === 'restore') {
     showRunning()
     return
+  }
+  if (requestedTaskID) {
+    const task = tasks.value.find((item) => item.id === requestedTaskID)
+    if (task) {
+      void openTask(task)
+      return
+    }
   }
   const finished = lastJob.value
   if (finished?.kind === 'restore' && finished.id === lastRestoreJobId) {
@@ -459,12 +479,12 @@ onMounted(() => {
             <div><p class="result-title">正在还原「{{ archive?.name }}」</p><p class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
           </div>
           <div class="result-stats">
-            <p><span class="label">当前步骤</span><span class="value">{{ displayJob?.total_files ? phaseLine(displayJob) : '正在校验归档…' }}</span></p>
+            <p><span class="label">当前步骤</span><span class="value">{{ starting ? '正在准备还原…' : displayJob?.total_files ? phaseLine(displayJob) : '正在校验归档…' }}</span></p>
             <div class="bar" :class="{ indeterminate: progressIndeterminate }"><div class="bar-fill" :style="{ width: progressPct + '%' }"></div></div>
-            <p><span class="label">已处理文件</span><span class="value">{{ displayJob?.done_files }} / {{ displayJob?.total_files }}</span></p>
-            <p><span class="label">已处理大小</span><span class="value">{{ fmtSize(displayJob?.done_bytes ?? 0) }} / {{ fmtSize(displayJob?.total_bytes ?? 0) }}</span></p>
+            <p><span class="label">已处理文件</span><span class="value">{{ displayJob ? `${displayJob.done_files} / ${displayJob.total_files}` : '—' }}</span></p>
+            <p><span class="label">已处理大小</span><span class="value">{{ displayJob ? `${fmtSize(displayJob.done_bytes)} / ${fmtSize(displayJob.total_bytes)}` : '—' }}</span></p>
           </div>
-          <div class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancelRestore"><svg class="ico sm"><use href="#i-stop" /></svg>取消还原</button></div>
+          <div v-if="jobId" class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancelRestore"><svg class="ico sm"><use href="#i-stop" /></svg>取消还原</button></div>
         </template>
         <template v-else-if="displayJob">
           <div class="result-head">
@@ -491,11 +511,11 @@ onMounted(() => {
             <button type="button" class="btn primary" @click="goHome">返回首页</button>
           </div>
         </template>
-        <p v-else class="muted">正在恢复作业状态…</p>
+        <p v-else class="muted">正在准备还原…</p>
       </div>
       <div class="card panel">
         <div class="panel-title">日志</div>
-        <div class="live-log">{{ logLines.join('\n') || '等待作业…' }}</div>
+        <div class="live-log">{{ logLines.join('\n') || (starting ? '正在启动还原…' : '等待作业…') }}</div>
       </div>
     </div>
   </section>

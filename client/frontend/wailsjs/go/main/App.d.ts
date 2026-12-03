@@ -10,7 +10,7 @@ export function BrowseArchive(arg1:string,arg2:string):Promise<main.RecordsReply
 
 export function CancelJob(arg1:string):Promise<main.Reply>;
 
-export function DeleteTask(arg1:string):Promise<main.Reply>;
+export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
 export function GetAppInfo():Promise<main.AppInfoReply>;
 
@@ -25,6 +25,8 @@ export function ListHistory():Promise<main.HistoryReply>;
 export function ListTasks():Promise<main.TasksReply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
+
+export function OpenPath(arg1:string):Promise<main.Reply>;
 
 export function PickArchive(arg1:string):Promise<string>;
 
