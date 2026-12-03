@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import * as api from '../api'
 import type { ArchiveInfo, ArchiveRecord, Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
-import { currentPage } from '../store/nav'
+import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -312,10 +312,19 @@ watch([currentJob, lastJob], syncJob, { deep: true })
 watch(displayJob, appendLog, { deep: true })
 
 onMounted(() => {
+  const requestedTaskID = restoreTaskID.value
+  restoreTaskID.value = ''
   const job = currentJob.value
   if (job?.kind === 'restore') {
     showRunning()
     return
+  }
+  if (requestedTaskID) {
+    const task = tasks.value.find((item) => item.id === requestedTaskID)
+    if (task) {
+      void openTask(task)
+      return
+    }
   }
   const finished = lastJob.value
   if (finished?.kind === 'restore' && finished.id === lastRestoreJobId) {

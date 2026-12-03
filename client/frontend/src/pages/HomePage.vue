@@ -4,7 +4,7 @@ import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
-import { currentPage, openDeleteTask, openEditor, openTaskHistory } from '../store/nav'
+import { currentPage, openDeleteTask, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
@@ -94,7 +94,7 @@ function askMore(t: Task) {
       task: t,
       onRestore: () => {
         closeModal()
-        currentPage.value = 'restore'
+        openRestoreTask(t.id)
       },
       onDelete: () => {
         closeModal()

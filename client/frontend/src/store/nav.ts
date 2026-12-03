@@ -22,6 +22,13 @@ export function openTaskHistory(id: string) {
   currentPage.value = 'history'
 }
 
+export const restoreTaskID = ref('')
+
+export function openRestoreTask(id: string) {
+  restoreTaskID.value = id
+  currentPage.value = 'restore'
+}
+
 export const deletingTaskID = ref('')
 
 export function openDeleteTask(id: string) {
