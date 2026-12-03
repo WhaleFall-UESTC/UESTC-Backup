@@ -9,7 +9,7 @@ import NoticeHub from './components/NoticeHub.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
 import { loadTasks } from './store/tasks'
-import { currentPage, editorSeq, openEditor, type PageKey } from './store/nav'
+import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
 import { ApiError } from './api'
@@ -75,7 +75,7 @@ onMounted(() => {
           :key="n.key"
           type="button"
           class="nav-item"
-          :class="{ active: currentPage === n.key }"
+          :class="{ active: currentPage === n.key && !(currentPage === 'editor' && editingName) }"
           @click="go(n.key)"
         >
           <svg class="ico"><use :href="`#i-${n.icon}`" /></svg><span class="nav-label">{{ n.label }}</span>

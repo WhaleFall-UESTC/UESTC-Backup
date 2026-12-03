@@ -8,7 +8,7 @@ import type { Task } from '../api'
 
 const tabs = [
   { key: 'basic', label: '基本' },
-  { key: 'source', label: '源', wide: true },
+  { key: 'source', label: '源' },
   { key: 'target', label: '目标' },
   { key: 'schedule', label: '计划' },
   { key: 'options', label: '选项' },
@@ -30,18 +30,21 @@ const destFile = ref('')
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
 
-const baseName = (p: string) => p.split('\\').pop()
+const baseName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
 
 // 归档全路径，文件名留空用“源目录名.dbkp”
 const dest = computed(() => {
   const dir = destDir.value.trim()
   if (!dir) return ''
   const base = destFile.value.trim() || (source.value.trim() ? `${baseName(source.value.trim())}.dbkp` : '')
-  return base ? `${dir}\\${base}` : dir
+  return base ? `${dir.replace(/\//g, '\\').replace(/\\+$/, '')}\\${base}` : dir
 })
 
-// Windows 路径不分大小写，尾部的反斜杠去掉再比前缀
-const inside = (dst: string, src: string) => dst.toLowerCase().startsWith(`${src.replace(/\\+$/, '').toLowerCase()}\\`)
+// Windows 路径不分大小写，斜杠统一、尾部分隔符去掉再比前缀
+const inside = (dst: string, src: string) => {
+  const normalize = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+  return normalize(dst).startsWith(`${normalize(src)}\\`)
+}
 
 async function browse(key: 'source' | 'dir') {
   const title = key === 'source' ? '选择源目录' : '选择归档的保存位置'
@@ -90,8 +93,7 @@ function validate(key: TabKey, cross = true): boolean {
   return true
 }
 
-// 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的；
-// 报错的输入框藏在别的页签里时聚焦不生效，跳过去再查一遍
+// 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
 async function save() {
   const bad = tabs.findIndex((t) => !validate(t.key, false))
   if (bad >= 0) {
@@ -140,7 +142,7 @@ function next() {
 // 输入框里按回车等于点继续，输入法选字的回车不算
 function onKeydown(e: KeyboardEvent) {
   const el = e.target
-  if (e.key !== 'Enter' || e.isComposing) return
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
   if (!(el instanceof HTMLInputElement) || el.type !== 'text' || el.readOnly) return
   e.preventDefault()
   next()
@@ -163,7 +165,7 @@ onMounted(() => {
   encrypted.value = t.encrypted
   source.value = t.source
   // 归档路径拆回文件夹和文件名两个框
-  const i = t.destination.lastIndexOf('\\')
+  const i = Math.max(t.destination.lastIndexOf('\\'), t.destination.lastIndexOf('/'))
   if (i > 0) {
     destDir.value = t.destination.slice(0, i)
     destFile.value = t.destination.slice(i + 1)
