@@ -38,8 +38,8 @@ export function StartBackup(arg1, arg2) {
   return window['go']['main']['App']['StartBackup'](arg1, arg2);
 }
 
-export function StartRestore(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['StartRestore'](arg1, arg2, arg3, arg4);
+export function StartRestore(arg1, arg2, arg3, arg4, arg5) {
+  return window['go']['main']['App']['StartRestore'](arg1, arg2, arg3, arg4, arg5);
 }
 
 export function StartVerify(arg1, arg2) {

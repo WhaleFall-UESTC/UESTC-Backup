@@ -196,19 +196,22 @@ func StartVerify(archive, password string) (string, error) {
 	})
 }
 
-// StartRestore 起一个整份还原的作业并返回作业号，conflict 是遇到已有文件的处理办法
-func StartRestore(archive, dst, password string, conflict backup.Conflict) (string, error) {
+// StartRestore 起一个还原作业并返回作业号，conflict 是遇到已有文件的处理办法，only 为空时还原整份归档
+func StartRestore(archive, dst, password string, conflict backup.Conflict, only []string) (string, error) {
 	return start(KindRestore, "", func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		var last backup.Progress
 		opts := backup.UnpackOptions{
 			Conflict: conflict,
-			Progress: func(p backup.Progress) { last = p; emit(p) },
+			Only:     only,
+			Progress: emit,
 		}
 		r, err := backup.Unpack(ctx, archive, dst, password, opts)
 		if err != nil {
 			return nil, err
 		}
-		return &Result{Files: r.Restored, Renamed: r.Renamed, Skipped: r.Skipped, Bytes: last.DoneBytes}, nil
+		return &Result{
+			Files: r.Restored, Renamed: r.Renamed, Skipped: r.Skipped,
+			Bytes: r.Bytes, Unsupported: r.Unsupported,
+		}, nil
 	})
 }
 
