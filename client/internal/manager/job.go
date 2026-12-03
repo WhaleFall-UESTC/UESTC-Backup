@@ -54,6 +54,7 @@ type Snapshot struct {
 	ID         string  `json:"id"`
 	Kind       string  `json:"kind"`
 	State      string  `json:"state"`
+	TaskID     string  `json:"task_id"`
 	Task       string  `json:"task"`
 	Phase      string  `json:"phase"`
 	Path       string  `json:"path"`
@@ -74,13 +75,15 @@ var (
 
 // job 是一个作业的可变状态，读写都在 jobsMu 之内
 type job struct {
-	id     string
-	kind   string
-	task   string
-	state  string
-	prog   backup.Progress
-	result *Result
-	cancel context.CancelFunc
+	id      string
+	kind    string
+	taskID  string
+	task    string
+	archive string
+	state   string
+	prog    backup.Progress
+	result  *Result
+	cancel  context.CancelFunc
 }
 
 // snapshotValue 取一份完整的作业状态，锁内使用；Result 结束后就不再变，可以带到锁外用
@@ -89,6 +92,7 @@ func (j *job) snapshotValue() Snapshot {
 		ID:         j.id,
 		Kind:       j.kind,
 		State:      j.state,
+		TaskID:     j.taskID,
 		Task:       j.task,
 		Phase:      j.prog.Phase.String(),
 		Path:       j.prog.Path,
@@ -133,7 +137,7 @@ func StartBackup(name, password string) (string, error) {
 	if !t.Encrypted {
 		password = ""
 	}
-	return start(KindBackup, t.Name, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		return runBackup(ctx, t, algo, password, emit)
 	})
 }
@@ -191,14 +195,14 @@ func skipInfos(skips []backup.Skip) []SkipInfo {
 
 // StartVerify 起一个校验作业并返回作业号
 func StartVerify(archive, password string) (string, error) {
-	return start(KindVerify, "", func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(jobSpec{kind: KindVerify, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		return runVerify(ctx, archive, password, emit)
 	})
 }
 
 // StartRestore 起一个整份还原的作业并返回作业号，conflict 是遇到已有文件的处理办法
 func StartRestore(archive, dst, password string, conflict backup.Conflict) (string, error) {
-	return start(KindRestore, "", func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(jobSpec{kind: KindRestore, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		var last backup.Progress
 		opts := backup.UnpackOptions{
 			Conflict: conflict,
@@ -224,9 +228,17 @@ func runVerify(ctx context.Context, archive, password string, emit func(backup.P
 	return &Result{Files: last.DoneFiles, Bytes: last.DoneBytes}, nil
 }
 
+// jobSpec 是作业的来源信息，备份带任务 ID 和名字，校验和还原带归档路径
+type jobSpec struct {
+	kind    string
+	taskID  string
+	task    string
+	archive string
+}
+
 // start 登记一个作业并让它在自己的 goroutine 里跑，返回作业号。
 // 同一时间只跑一个作业：归档被读着的时候，Windows 上备份最后一步的改名覆盖会失败
-func start(kind, taskName string, exec func(ctx context.Context, emit func(backup.Progress)) (*Result, error)) (string, error) {
+func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progress)) (*Result, error)) (string, error) {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	for _, other := range jobs {
@@ -237,11 +249,13 @@ func start(kind, taskName string, exec func(ctx context.Context, emit func(backu
 	ctx, cancel := context.WithCancel(context.Background())
 	nextJobID++
 	j := &job{
-		id:     fmt.Sprintf("job-%d", nextJobID),
-		kind:   kind,
-		task:   taskName,
-		state:  StateRunning,
-		cancel: cancel,
+		id:      fmt.Sprintf("job-%d", nextJobID),
+		kind:    spec.kind,
+		taskID:  spec.taskID,
+		task:    spec.task,
+		archive: spec.archive,
+		state:   StateRunning,
+		cancel:  cancel,
 	}
 	jobs[j.id] = j
 	go runJob(ctx, j, exec)
@@ -299,6 +313,9 @@ func runJob(ctx context.Context, j *job, exec func(ctx context.Context, emit fun
 		j.state = StateDone
 		result.Duration = time.Since(started)
 		j.result = result
+	}
+	if err := recordJob(j, started); err != nil && j.result != nil && j.result.Message == "" {
+		j.result.Message = fmt.Sprintf("save run history: %v", err)
 	}
 	snap := j.snapshotValue()
 	jobsMu.Unlock()
