@@ -105,6 +105,11 @@ export async function deleteTask(name: string, removeArchive: boolean): Promise<
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
+export async function openPath(path: string): Promise<void> {
+  const r = await app.OpenPath(path)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
 // 目录选择框，用户取消时是空串
 export function pickFolder(title: string): Promise<string> {
   return app.PickFolder(title)

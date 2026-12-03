@@ -5,6 +5,7 @@ import { lastRunForTask } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, phaseLine, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
+import PathLink from './PathLink.vue'
 
 const props = defineProps<{ task: Task }>()
 defineEmits<{ backup: []; cancel: []; edit: []; more: [] }>()
@@ -43,8 +44,8 @@ const pct = computed(() => {
       <template v-else>
         <p class="task-meta"><span class="label">上次成功备份</span><span class="value">{{ run?.okAt ? rel(run.okAt) : '从未' }}</span></p>
         <p class="task-meta"><span class="label">用时</span><span class="value">{{ run?.durationNs ? fmtDur(run.durationNs / 1e9) : '—' }}</span></p>
-        <p class="task-meta"><span class="label">源</span><span class="value path" :title="task.source">{{ task.source }}</span></p>
-        <p class="task-meta"><span class="label">归档</span><span class="value path" :title="task.destination">{{ task.destination }}</span></p>
+        <p class="task-meta"><span class="label">源</span><PathLink class="value" :path="task.source" label="源目录" /></p>
+        <p class="task-meta"><span class="label">归档</span><PathLink class="value" :path="task.destination" label="归档所在目录" /></p>
       </template>
     </div>
     <div class="task-tags">

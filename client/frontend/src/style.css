@@ -99,6 +99,23 @@ textarea {
   white-space: nowrap;
 }
 
+.path-link {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.path-link:hover {
+  color: var(--violet);
+  text-decoration: underline;
+}
+
 .ico {
   width: 20px;
   height: 20px;

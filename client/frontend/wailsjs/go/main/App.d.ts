@@ -20,6 +20,8 @@ export function ListHistory():Promise<main.HistoryReply>;
 
 export function ListTasks():Promise<main.TasksReply>;
 
+export function OpenPath(arg1:string):Promise<main.Reply>;
+
 export function PickArchive(arg1:string):Promise<string>;
 
 export function PickFolder(arg1:string):Promise<string>;
