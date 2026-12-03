@@ -1,5 +1,27 @@
 export namespace main {
-	
+
+	export class AppInfoReply {
+	    code: number;
+	    message?: string;
+	    version: string;
+	    os: string;
+	    arch: string;
+	    config_dir: string;
+
+	    static createFrom(source: any = {}) {
+	        return new AppInfoReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.version = source["version"];
+	        this.os = source["os"];
+	        this.arch = source["arch"];
+	        this.config_dir = source["config_dir"];
+	    }
+	}
 	export class ArchiveInfoReply {
 	    code: number;
 	    message?: string;
@@ -74,11 +96,11 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    job_id?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new JobReply(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -123,33 +145,71 @@ export namespace main {
 	export class Reply {
 	    code: number;
 	    message?: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Reply(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
 	        this.message = source["message"];
 	    }
 	}
+	export class SettingsReply {
+	    code: number;
+	    message?: string;
+	    settings: manager.Settings;
+	    tasks_path: string;
+	    history_path: string;
+
+	    static createFrom(source: any = {}) {
+	        return new SettingsReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.settings = this.convertValues(source["settings"], manager.Settings);
+	        this.tasks_path = source["tasks_path"];
+	        this.history_path = source["history_path"];
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class TasksReply {
 	    code: number;
 	    message?: string;
 	    tasks: tasks.Task[];
-	
+
 	    static createFrom(source: any = {}) {
 	        return new TasksReply(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.tasks = this.convertValues(source["tasks"], tasks.Task);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -172,15 +232,15 @@ export namespace main {
 }
 
 export namespace manager {
-	
+
 	export class SkipInfo {
 	    path: string;
 	    reason: string;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new SkipInfo(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
@@ -197,11 +257,11 @@ export namespace manager {
 	    code: number;
 	    message: string;
 	    duration: number;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.files = source["files"];
@@ -214,7 +274,7 @@ export namespace manager {
 	        this.message = source["message"];
 	        this.duration = source["duration"];
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -291,7 +351,21 @@ export namespace manager {
 		    return a;
 		}
 	}
-	
+	export class Settings {
+	    default_algorithm: string;
+	    restore_conflict: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.default_algorithm = source["default_algorithm"];
+	        this.restore_conflict = source["restore_conflict"];
+	    }
+	}
+
 	export class Snapshot {
 	    id: string;
 	    kind: string;
@@ -305,11 +379,11 @@ export namespace manager {
 	    done_bytes: number;
 	    total_bytes: number;
 	    result?: Result;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Snapshot(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -325,7 +399,7 @@ export namespace manager {
 	        this.total_bytes = source["total_bytes"];
 	        this.result = this.convertValues(source["result"], Result);
 	    }
-	
+
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -348,7 +422,7 @@ export namespace manager {
 }
 
 export namespace tasks {
-	
+
 	export class Task {
 	    id: string;
 	    name: string;
@@ -356,11 +430,11 @@ export namespace tasks {
 	    destination: string;
 	    algorithm: string;
 	    encrypted: boolean;
-	
+
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
 	    }
-	
+
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];

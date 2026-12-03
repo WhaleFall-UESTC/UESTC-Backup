@@ -11,6 +11,9 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// version 可由构建命令通过 -ldflags "-X main.version=..." 注入
+var version = "dev"
+
 func main() {
 	app := NewApp()
 

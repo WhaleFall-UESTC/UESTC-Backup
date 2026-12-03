@@ -7,6 +7,7 @@ import { currentPage } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
+import { loadSettings, settings } from '../store/settings'
 import { fmtDur, fmtSize, isIndeterminate, phaseLine } from '../format'
 import ArchiveTree from '../components/ArchiveTree.vue'
 import type { ArchiveSelection } from '../components/ArchiveTree.vue'
@@ -103,6 +104,11 @@ async function openArchive(path: string, source = '', name = '') {
   }
   loading.value = true
   try {
+    try {
+      await loadSettings()
+    } catch (e) {
+      notify('warn', '设置读不出来', e instanceof Error ? e.message : String(e))
+    }
     const info = await api.inspectArchive(path)
     archive.value = { path, source, name: name || baseName(path), info }
     password.value = ''
@@ -113,7 +119,7 @@ async function openArchive(path: string, source = '', name = '') {
     where.value = source ? 'original' : 'other'
     target.value = ''
     targetError.value = ''
-    conflict.value = 2
+    conflict.value = settings.value.restore_conflict
     step.value = 'archive'
     view.value = 'flow'
   } catch (e) {

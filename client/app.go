@@ -3,6 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"os/exec"
+	"path/filepath"
+	goruntime "runtime"
+	"strings"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -57,6 +61,23 @@ type TasksReply struct {
 type HistoryReply struct {
 	Reply
 	History []manager.RunRecord `json:"history"`
+}
+
+// SettingsReply 是设置和配置文件路径的返回值
+type SettingsReply struct {
+	Reply
+	Settings    manager.Settings `json:"settings"`
+	TasksPath   string           `json:"tasks_path"`
+	HistoryPath string           `json:"history_path"`
+}
+
+// AppInfoReply 是关于页需要的版本和系统信息
+type AppInfoReply struct {
+	Reply
+	Version   string `json:"version"`
+	OS        string `json:"os"`
+	Arch      string `json:"arch"`
+	ConfigDir string `json:"config_dir"`
 }
 
 // JobReply 是起作业的返回值，成功时带作业号
@@ -121,6 +142,37 @@ func (a *App) ListHistory() HistoryReply {
 		list = []manager.RunRecord{}
 	}
 	return HistoryReply{History: list}
+}
+
+// GetSettings 读出默认设置和任务、记录文件的路径
+func (a *App) GetSettings() SettingsReply {
+	got, err := manager.GetSettings()
+	if err != nil {
+		return SettingsReply{Reply: reply(err)}
+	}
+	tasksPath, err := manager.TasksPath()
+	if err != nil {
+		return SettingsReply{Reply: reply(err)}
+	}
+	historyPath, err := manager.HistoryPath()
+	if err != nil {
+		return SettingsReply{Reply: reply(err)}
+	}
+	return SettingsReply{Settings: got, TasksPath: tasksPath, HistoryPath: historyPath}
+}
+
+// SaveSettings 保存默认设置
+func (a *App) SaveSettings(settings manager.Settings) Reply {
+	return reply(manager.SaveSettings(settings))
+}
+
+// GetAppInfo 返回构建版本和系统信息
+func (a *App) GetAppInfo() AppInfoReply {
+	dir, err := manager.ConfigDirPath()
+	if err != nil {
+		return AppInfoReply{Reply: reply(err)}
+	}
+	return AppInfoReply{Version: version, OS: goruntime.GOOS, Arch: goruntime.GOARCH, ConfigDir: dir}
 }
 
 // AddTask 新增一条任务，名字重复或校验不过时报错
@@ -192,6 +244,43 @@ func startJob(id string, err error) JobReply {
 		return JobReply{Reply: reply(err)}
 	}
 	return JobReply{JobID: id}
+}
+
+// OpenFolder 打开配置文件所在的文件夹
+//
+//nolint:gosec // 系统文件管理器命令固定，目录只作为独立参数传递，不经过 shell
+func (a *App) OpenFolder(path string) Reply {
+	if path == "" {
+		return reply(errs.New(errs.InvalidArgument))
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return reply(err)
+	}
+	root, err := manager.ConfigDirPath()
+	if err != nil {
+		return reply(err)
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return reply(errs.New(errs.InvalidArgument))
+	}
+	dir := filepath.Dir(abs)
+	var cmd *exec.Cmd
+	switch goruntime.GOOS {
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "linux":
+		cmd = exec.Command("xdg-open", dir)
+	default:
+		return reply(errs.Newf(errs.UnsupportedVersion, "opening folders is not supported on %s", goruntime.GOOS))
+	}
+	if err := cmd.Run(); err != nil {
+		return reply(errs.Wrapf(err, errs.IO, "open folder"))
+	}
+	return Reply{}
 }
 
 // PickFolder 弹系统的目录选择框，用户取消时是空串
