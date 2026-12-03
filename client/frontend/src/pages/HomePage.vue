@@ -22,6 +22,11 @@ const shown = computed(() => {
   return tasks.value.filter((t) => [t.name, t.source, t.destination].some((s) => s.toLowerCase().includes(q)))
 })
 
+// 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交
+function updateTaskQuery(event: Event) {
+  taskQuery.value = (event.target as HTMLInputElement).value
+}
+
 function busyTip() {
   notify('warn', '有作业正在进行', '等它结束再来。')
 }
@@ -154,7 +159,7 @@ function cancelRunning() {
         <div class="list-tools">
           <div class="search">
             <svg class="ico sm"><use href="#i-search" /></svg>
-            <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" />
+            <input v-model="taskQuery" class="input" placeholder="搜索任务…" autocomplete="off" aria-label="搜索任务" @input="updateTaskQuery" />
           </div>
           <div class="segmented" role="group" aria-label="视图">
             <button type="button" :class="{ active: homeView === 'list' }" @click="homeView = 'list'">
