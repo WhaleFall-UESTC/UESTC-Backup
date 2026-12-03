@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"client/internal/errs"
 	"client/internal/tasks"
 )
 
@@ -58,13 +59,34 @@ func SaveTask(name string, t tasks.Task) error {
 	})
 }
 
-// DeleteTask 删掉一条任务并落盘，名字不存在报错
-func DeleteTask(name string) error {
+// DeleteTask 删掉一条任务并落盘；removeArchive 为真时再删归档，归档不存在视为成功
+func DeleteTask(name string, removeArchive bool) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(func(list []tasks.Task) ([]tasks.Task, error) {
-		return tasks.Remove(list, name)
-	})
+	path, err := TasksPath()
+	if err != nil {
+		return err
+	}
+	list, err := tasks.Load(path)
+	if err != nil {
+		return err
+	}
+	i := tasks.Find(list, name)
+	if i < 0 {
+		return errs.Newf(errs.InvalidArgument, "task %q not found", name)
+	}
+	archive := list[i].Destination
+	list = append(list[:i], list[i+1:]...)
+	if err := saveTasks(path, list); err != nil {
+		return err
+	}
+	// 先落盘任务删除，归档删除失败也不会让任务列表继续引用它
+	if removeArchive {
+		if err := os.Remove(archive); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // rewriteTasks 读出任务文件，交给 alter 改，再写回去；配置目录不存在就先建
@@ -80,6 +102,10 @@ func rewriteTasks(alter func([]tasks.Task) ([]tasks.Task, error)) error {
 	if list, err = alter(list); err != nil {
 		return err
 	}
+	return saveTasks(path, list)
+}
+
+func saveTasks(path string, list []tasks.Task) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

@@ -100,8 +100,8 @@ export async function saveTask(name: string, task: Task): Promise<void> {
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
-export async function deleteTask(name: string): Promise<void> {
-  const r = await app.DeleteTask(name)
+export async function deleteTask(name: string, removeArchive: boolean): Promise<void> {
+  const r = await app.DeleteTask(name, removeArchive)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 

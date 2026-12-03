@@ -14,8 +14,8 @@ export function CancelJob(arg1) {
   return window['go']['main']['App']['CancelJob'](arg1);
 }
 
-export function DeleteTask(arg1) {
-  return window['go']['main']['App']['DeleteTask'](arg1);
+export function DeleteTask(arg1, arg2) {
+  return window['go']['main']['App']['DeleteTask'](arg1, arg2);
 }
 
 export function GetJobs() {

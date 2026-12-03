@@ -4,7 +4,7 @@ import * as api from '../api'
 import type { Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { tasks, taskQuery } from '../store/tasks'
-import { currentPage, openDeleteTask, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
+import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
@@ -12,6 +12,7 @@ import TaskCard from '../components/TaskCard.vue'
 import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
 import TaskActionsDialog from '../components/TaskActionsDialog.vue'
+import DeleteTaskDialog from '../components/DeleteTaskDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
 
@@ -98,7 +99,7 @@ function askMore(t: Task) {
       },
       onDelete: () => {
         closeModal()
-        openDeleteTask(t.id)
+        openModal(DeleteTaskDialog, { task: t })
       },
       onVerify: () => {
         closeModal()

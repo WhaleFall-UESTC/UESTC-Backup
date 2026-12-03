@@ -92,7 +92,7 @@ func TestTaskSaveAndDelete(t *testing.T) {
 		t.Errorf("SaveTask() renamed b to c, but ListTasks() = %+v", list)
 	}
 
-	if err := DeleteTask("a"); err != nil {
+	if err := DeleteTask("a", false); err != nil {
 		t.Fatalf("DeleteTask() error = %v", err)
 	}
 	list, err = ListTasks()
@@ -141,7 +141,7 @@ func TestTaskServiceRejectsBadChanges(t *testing.T) {
 	if err := SaveTask("missing", sampleTask(t, "x")); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Errorf("SaveTask() of a missing task: error = %v, want errs.ErrInvalidArgument", err)
 	}
-	if err := DeleteTask("missing"); !errors.Is(err, errs.ErrInvalidArgument) {
+	if err := DeleteTask("missing", false); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Errorf("DeleteTask() of a missing task: error = %v, want errs.ErrInvalidArgument", err)
 	}
 
@@ -155,5 +155,67 @@ func TestTaskServiceRejectsBadChanges(t *testing.T) {
 	a.ID = list[0].ID
 	if list[0] != a {
 		t.Errorf("ListTasks() after the rejected changes = %+v, want only a", list)
+	}
+}
+
+func TestDeleteTaskArchiveOption(t *testing.T) {
+	for _, removeArchive := range []bool{false, true} {
+		name := "keep archive"
+		if removeArchive {
+			name = "remove archive"
+		}
+		t.Run(name, func(t *testing.T) {
+			useTempConfig(t)
+			task := sampleTask(t, "a")
+			if err := AddTask(task); err != nil {
+				t.Fatalf("AddTask() error = %v", err)
+			}
+			if err := os.WriteFile(task.Destination, []byte("archive"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := DeleteTask(task.Name, removeArchive); err != nil {
+				t.Fatalf("DeleteTask() error = %v", err)
+			}
+			list, err := ListTasks()
+			if err != nil {
+				t.Fatalf("ListTasks() error = %v", err)
+			}
+			if len(list) != 0 {
+				t.Errorf("ListTasks() after DeleteTask() = %+v, want empty", list)
+			}
+			_, err = os.Stat(task.Destination)
+			if removeArchive && !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("archive still exists after DeleteTask(): %v", err)
+			}
+			if !removeArchive && err != nil {
+				t.Errorf("archive was removed without permission: %v", err)
+			}
+		})
+	}
+}
+
+func TestDeleteTaskRemovesTaskBeforeArchiveFailure(t *testing.T) {
+	useTempConfig(t)
+	task := sampleTask(t, "a")
+	if err := AddTask(task); err != nil {
+		t.Fatalf("AddTask() error = %v", err)
+	}
+	if err := os.Mkdir(task.Destination, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(task.Destination, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := DeleteTask(task.Name, true); err == nil {
+		t.Fatal("DeleteTask() error = nil, want archive removal failure")
+	}
+	list, err := ListTasks()
+	if err != nil {
+		t.Fatalf("ListTasks() error = %v", err)
+	}
+	if len(list) != 0 {
+		t.Errorf("ListTasks() after archive removal failure = %+v, want empty", list)
 	}
 }

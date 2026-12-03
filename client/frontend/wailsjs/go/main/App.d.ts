@@ -10,7 +10,7 @@ export function BrowseArchive(arg1:string,arg2:string):Promise<main.RecordsReply
 
 export function CancelJob(arg1:string):Promise<main.Reply>;
 
-export function DeleteTask(arg1:string):Promise<main.Reply>;
+export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
 
