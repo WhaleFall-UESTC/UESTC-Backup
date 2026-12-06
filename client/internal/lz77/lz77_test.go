@@ -157,14 +157,14 @@ func TestWindowLimit(t *testing.T) {
 	copy(e.buf[pos:], pattern)
 
 	copy(e.buf[pos-windowSize-1:], pattern)
-	e.insert(pos - windowSize - 1)
-	if dist, length := e.findMatch(pos, len(pattern)); length != 0 {
+	e.insertHash(pos-windowSize-1, e.hashAt(pos-windowSize-1))
+	if dist, length := e.findMatch(pos, e.hashAt(pos), len(pattern)); length != 0 {
 		t.Fatalf("match at distance %d: got (%d, %d), want no match", windowSize+1, dist, length)
 	}
 
 	copy(e.buf[pos-windowSize:], pattern)
-	e.insert(pos - windowSize)
-	if dist, length := e.findMatch(pos, len(pattern)); dist != windowSize || length != len(pattern) {
+	e.insertHash(pos-windowSize, e.hashAt(pos-windowSize))
+	if dist, length := e.findMatch(pos, e.hashAt(pos), len(pattern)); dist != windowSize || length != len(pattern) {
 		t.Fatalf("match at distance %d: got (%d, %d), want (%d, %d)",
 			windowSize, dist, length, windowSize, len(pattern))
 	}
