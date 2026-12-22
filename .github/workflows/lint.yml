@@ -56,7 +56,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
   frontend:
-    # CI 里没有 wails 命令，前端靠提交在仓库里的 wailsjs 绑定直接构建
+    # 前端测试使用提交的 wailsjs，绑定一致性由 wails-bindings 作业检查
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -81,3 +81,28 @@ jobs:
       - name: Build frontend
         # npm run build 里带 vue-tsc --noEmit，类型检查不过这里就挂
         run: npm run build
+
+  wails-bindings:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: client/go.mod
+          cache-dependency-path: client/go.sum
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+
+      - name: Check Wails bindings
+        run: |
+          $env:PATH = "$(go env GOPATH)\bin;$env:PATH"
+          python .github/scripts/check-wails-bindings.py
