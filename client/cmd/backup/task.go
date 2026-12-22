@@ -88,7 +88,7 @@ func runTaskList(args []string) error {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	// 写入的错误到 Flush 才报出来，这里不用逐个接
-	_, _ = fmt.Fprintln(w, "名称\t算法\t源目录\t归档")
+	_, _ = fmt.Fprintln(w, "名称\t算法\t源目录\t目标")
 	for _, t := range list {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", t.Name, t.Algorithm, t.Source, t.Destination)
 	}
@@ -145,6 +145,13 @@ func runTaskRun(ctx context.Context, args []string) error {
 		return errs.Newf(errs.InvalidArgument, "task %q not found", name)
 	}
 	t := list[i]
+	if t.TargetKind != tasks.TargetArchive {
+		return errs.Newf(errs.InvalidArgument, "增量备份尚未接入")
+	}
+	return runArchiveTask(ctx, t, c)
+}
+
+func runArchiveTask(ctx context.Context, t tasks.Task, c *commonFlags) error {
 	// 不给口令就跑，等于拿明文归档盖掉原来的密文
 	if t.Encrypted && c.password == "" {
 		return errs.Newf(errs.InvalidArgument, "task %q is encrypted, password is required", t.Name)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"client/internal/backup"
@@ -68,5 +69,19 @@ func TestRunTaskRunRequiresPassword(t *testing.T) {
 	}
 	if err := backup.Verify(context.Background(), dst, "pw", backup.VerifyOptions{}); err != nil {
 		t.Errorf("Verify() with the password = %v, want <nil>", err)
+	}
+}
+
+func TestRunTaskRunRejectsRepositoryTargets(t *testing.T) {
+	for _, kind := range []tasks.TargetKind{tasks.TargetLocal, tasks.TargetRemote} {
+		config := filepath.Join(t.TempDir(), "tasks.json")
+		task := tasks.Task{ID: "test", Name: "test", Source: t.TempDir(), Destination: t.TempDir(), TargetKind: kind, Encrypted: true}
+		if err := tasks.Save(config, []tasks.Task{task}); err != nil {
+			t.Fatal(err)
+		}
+		err := runTaskRun(context.Background(), []string{"-config", config, task.Name})
+		if !errors.Is(err, errs.ErrInvalidArgument) || !strings.Contains(err.Error(), "增量备份尚未接入") {
+			t.Fatalf("runTaskRun(%q) = %v, want incremental error", kind, err)
+		}
 	}
 }
