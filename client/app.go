@@ -14,6 +14,7 @@ import (
 	"client/internal/backup"
 	"client/internal/errs"
 	"client/internal/manager"
+	"client/internal/repository"
 	"client/internal/tasks"
 )
 
@@ -84,6 +85,13 @@ type AppInfoReply struct {
 type JobReply struct {
 	Reply
 	JobID string `json:"job_id,omitempty"`
+}
+
+// RepositoryReply 返回本地仓库路径和已提交版本
+type RepositoryReply struct {
+	Reply
+	Path     string                   `json:"path"`
+	Versions []repository.VersionInfo `json:"versions"`
 }
 
 // ArchiveInfoReply 是归档公开信息，不需要口令
@@ -214,6 +222,16 @@ func (a *App) CancelJob(id string) Reply {
 // GetJobs 返回全部作业的快照，界面重载后恢复用
 func (a *App) GetJobs() []manager.Snapshot {
 	return manager.Snapshots()
+}
+
+// OpenLocalRepository 从指定目录读取已提交的版本
+func (a *App) OpenLocalRepository(path string) RepositoryReply {
+	local, err := repository.OpenLocal(path)
+	if err != nil {
+		return RepositoryReply{Reply: reply(err)}
+	}
+	versions, err := local.ListVersions(a.ctx)
+	return RepositoryReply{Reply: reply(err), Path: local.Path(), Versions: versions}
 }
 
 // InspectArchive 只读公共头，返回是否加密和归档大小
