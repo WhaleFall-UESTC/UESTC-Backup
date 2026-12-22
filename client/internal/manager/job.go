@@ -124,8 +124,15 @@ func StartBackup(name, password string) (string, error) {
 		return "", errs.Newf(errs.InvalidArgument, "task %q not found", name)
 	}
 	t := list[i]
+	if t.TargetKind == tasks.TargetLocal {
+		algo, ok := taskAlgorithms[t.Algorithm]
+		if !ok {
+			return "", errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
+		}
+		return startRepositoryBackup(t, algo, password)
+	}
 	if t.TargetKind != tasks.TargetArchive {
-		return "", errs.Newf(errs.InvalidArgument, "增量备份尚未接入")
+		return "", errs.Newf(errs.InvalidArgument, "远端仓库备份尚未接入")
 	}
 	if t.Encrypted && password == "" {
 		return "", errs.Newf(errs.InvalidArgument, "task %q is encrypted, password is required", t.Name)
@@ -289,7 +296,12 @@ func runJob(ctx context.Context, j *job, exec func(ctx context.Context, emit fun
 		j.state = StateCancelled
 	case err != nil:
 		j.state = StateFailed
-		j.result = failedResult(err, started)
+		failure := failedResult(err, started)
+		if result != nil {
+			result.Code, result.Message, result.Duration = failure.Code, failure.Message, failure.Duration
+			failure = result
+		}
+		j.result = failure
 	default:
 		j.state = StateDone
 		result.Duration = time.Since(started)

@@ -208,6 +208,11 @@ func (a *App) StartVerify(archive, password string) JobReply {
 	return startJob(manager.StartVerify(archive, password))
 }
 
+// StartRepositoryRestore 起一个本地仓库整版还原作业
+func (a *App) StartRepositoryRestore(path, versionID, dst, password string) JobReply {
+	return startJob(manager.StartRepositoryRestore(path, repository.VersionID(versionID), dst, password))
+}
+
 // StartRestore 起一个还原作业，only 为空时还原整份归档。conflict 取 backup.Conflict 的值：
 // 0 目标非空就拒绝，1 覆盖，2 跳过，3 另存新名字
 func (a *App) StartRestore(archive, dst, password string, conflict int, only []string) JobReply {
