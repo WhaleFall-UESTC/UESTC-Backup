@@ -29,6 +29,8 @@ const view = ref<View>('pick')
 const step = ref<StepKey>('archive')
 const archive = ref<SelectedArchive | null>(null)
 const repository = ref<Awaited<ReturnType<typeof api.openLocalRepository>> | null>(null)
+const versionID = ref('')
+const restoreName = computed(() => versionID.value && repository.value ? baseName(repository.value.path) : archive.value?.name)
 const password = ref('')
 const passwordError = ref('')
 const loading = ref(false)
@@ -114,6 +116,8 @@ async function openArchive(path: string, source = '', name = '') {
       notify('warn', '设置读不出来', e instanceof Error ? e.message : String(e))
     }
     const info = await api.inspectArchive(path)
+    versionID.value = ''
+    repository.value = null
     archive.value = { path, source, name: name || baseName(path), info }
     password.value = ''
     passwordError.value = ''
@@ -140,6 +144,12 @@ async function openRepository(path?: string) {
     const dir = path ?? await api.pickFolder('选择本地仓库目录')
     if (!dir) return
     repository.value = await api.openLocalRepository(dir)
+    archive.value = null
+    versionID.value = ''
+    target.value = ''
+    targetError.value = ''
+    password.value = ''
+    where.value = 'other'
     view.value = 'repository'
   } catch (e) {
     notify('fail', '无法打开本地仓库', e instanceof Error ? e.message : String(e))
@@ -224,12 +234,13 @@ async function chooseTarget() {
 
 async function startRestore() {
   const current = archive.value
-  if (!current || loading.value) return
+  const repo = versionID.value ? repository.value : null
+  if ((!current && !repo) || loading.value) return
   if (currentJob.value) {
     busyTip()
     return
   }
-  const dst = where.value === 'original' ? current.source : target.value.trim()
+  const dst = !repo && where.value === 'original' ? current?.source : target.value.trim()
   if (!dst) {
     targetError.value = where.value === 'original' ? '这份归档没有记录原位置，请另选目录' : '请选择目标目录'
     return
@@ -241,13 +252,16 @@ async function startRestore() {
   logLines.value = []
   view.value = 'progress'
   try {
-    const id = await api.startRestore(current.path, dst, password.value, conflict.value, selection.value.only)
+    const id = repo
+      ? await api.startRepositoryRestore(repo.path, versionID.value, dst, password.value)
+      : await api.startRestore(current!.path, dst, password.value, conflict.value, selection.value.only)
+    if (repo) password.value = ''
     jobId.value = id
     lastRestoreJobId = id
     syncJob()
   } catch (e) {
     starting.value = false
-    view.value = 'flow'
+    view.value = repo ? 'repository' : 'flow'
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) busyTip()
     else notify('fail', '还原启动失败', e instanceof Error ? e.message : String(e))
   } finally {
@@ -264,7 +278,7 @@ function again() {
   resultSnapshot.value = null
   jobId.value = ''
   logLines.value = []
-  view.value = 'flow'
+  view.value = versionID.value ? 'repository' : 'flow'
   step.value = 'options'
 }
 
@@ -276,7 +290,7 @@ function retryPassword() {
   selection.value = { only: [], files: 0, bytes: 0 }
   password.value = ''
   passwordError.value = ''
-  view.value = 'flow'
+  view.value = versionID.value ? 'repository' : 'flow'
   step.value = 'password'
 }
 
@@ -421,6 +435,22 @@ onMounted(() => {
         <li v-for="version in repository.versions" :key="version.id" class="card panel">
           <time :datetime="version.created_at">{{ new Date(version.created_at).toLocaleString() }}</time>
           <p class="path">{{ version.id }}</p>
+          <button v-if="versionID !== version.id" type="button" class="btn secondary" @click="versionID = version.id; password = ''; targetError = ''">整版还原</button>
+          <form v-else class="form" @submit.prevent="startRestore">
+            <div class="field">
+              <label for="repo-dst">空目标目录</label>
+              <div class="input-group">
+                <input id="repo-dst" v-model="target" class="input" required @input="targetError = ''" />
+                <button type="button" class="btn secondary" @click="chooseTarget">浏览…</button>
+              </div>
+              <span v-if="targetError" class="field-error">{{ targetError }}</span>
+            </div>
+            <div class="field">
+              <label for="repo-password">仓库口令</label>
+              <input id="repo-password" v-model="password" class="input" type="password" autocomplete="off" required />
+            </div>
+            <button type="submit" class="btn primary" :disabled="loading">开始还原</button>
+          </form>
         </li>
       </ul>
       <button type="button" class="btn secondary" @click="view = 'pick'">返回</button>
@@ -513,7 +543,7 @@ onMounted(() => {
         <template v-if="running">
           <div class="result-head">
             <span class="result-badge run"><span class="spinner"></span></span>
-            <div><p class="result-title">正在还原「{{ archive?.name }}」</p><p class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
+            <div><p class="result-title">正在还原「{{ restoreName }}」</p><p class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
           </div>
           <div class="result-stats">
             <p><span class="label">当前步骤</span><span class="value">{{ starting ? '正在准备还原…' : displayJob?.total_files ? phaseLine(displayJob) : '正在校验归档…' }}</span></p>
@@ -526,7 +556,7 @@ onMounted(() => {
         <template v-else-if="displayJob">
           <div class="result-head">
             <span class="result-badge" :class="resultBadge"><svg class="ico"><use :href="`#i-${resultBadge === 'ok' ? 'check-circle' : resultBadge === 'cancel' ? 'minus-circle' : 'x-circle'}`" /></svg></span>
-            <div><p class="result-title">{{ resultTitle }}</p><p class="result-sub">「{{ archive?.name }}」</p></div>
+            <div><p class="result-title">{{ resultTitle }}</p><p class="result-sub">「{{ restoreName }}」</p></div>
           </div>
           <template v-if="displayJob.state === 'done' && result">
             <div class="result-stats">
@@ -541,7 +571,7 @@ onMounted(() => {
             </dl>
           </template>
           <p v-else-if="displayJob.state === 'failed'" class="error-text result-note">{{ result?.message || '还原失败' }}</p>
-          <p v-else class="hint result-note">已取消「{{ archive?.name }}」的还原。</p>
+          <p v-else class="hint result-note">已取消「{{ restoreName }}」的还原。</p>
           <div class="form-actions end spaced-top">
             <button v-if="result?.code === ErrCode.WrongPassword" type="button" class="btn secondary" @click="retryPassword">重新输入口令</button>
             <button type="button" class="btn secondary" @click="again">再还原一次</button>

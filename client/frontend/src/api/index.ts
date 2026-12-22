@@ -115,6 +115,12 @@ export async function startBackup(name: string, password: string): Promise<strin
   return r.job_id ?? ''
 }
 
+export async function startRepositoryRestore(path: string, version: string, dst: string, password: string): Promise<string> {
+  const r = await app.StartRepositoryRestore(path, version, dst, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
 export async function startRestore(archive: string, dst: string, password: string, conflict: number, only: string[]): Promise<string> {
   const r = await app.StartRestore(archive, dst, password, conflict, only)
   if (r.code !== 0) throw new ApiError(r.code, r.message)

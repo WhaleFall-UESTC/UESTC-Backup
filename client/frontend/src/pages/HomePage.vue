@@ -41,15 +41,11 @@ function retryTasks() {
 }
 
 function askBackup(t: Task) {
-  if (targetKind(t) !== 'archive') {
-    void startBackup(t, '')
-    return
-  }
   if (currentJob.value) {
     busyTip()
     return
   }
-  if (t.encrypted) {
+  if (targetKind(t) === 'local_repository' || (targetKind(t) === 'archive' && t.encrypted)) {
     openModal(PasswordDialog, {
       verb: '备份',
       task: t,
@@ -81,7 +77,7 @@ function askVerify(t: Task) {
     busyTip()
     return
   }
-  if (t.encrypted) {
+  if (targetKind(t) === 'local_repository' || (targetKind(t) === 'archive' && t.encrypted)) {
     openModal(PasswordDialog, {
       verb: '校验',
       task: t,

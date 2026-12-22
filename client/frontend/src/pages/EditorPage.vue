@@ -254,9 +254,10 @@ onMounted(async () => {
     <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-show="tab.key === 'basic'" class="editor-body">
         <h2 class="page-title">基本设置</h2>
-        <div v-show="encrypted" class="alert tone-info">
+        <div v-show="kind === 'local_repository' || (kind === 'archive' && encrypted)" class="alert tone-info">
           <svg class="ico"><use href="#i-lock" /></svg>
-          <div>归档会加密。口令在每次运行时输入，任务里不保存。</div>
+          <div v-if="kind === 'local_repository'">仓库始终加密。首次备份设置口令，以后备份和还原时输入同一口令。</div>
+          <div v-else>归档会加密。口令在每次运行时输入，任务里不保存。</div>
         </div>
         <div class="form">
           <div class="form-row">
@@ -281,7 +282,7 @@ onMounted(async () => {
               <label><input v-model="algo" type="radio" value="huffman" />Huffman</label>
             </div>
           </div>
-          <div class="form-row">
+          <div v-if="kind === 'archive'" class="form-row">
             <span class="form-label">加密</span>
             <label class="check-row top"><input v-model="encrypted" type="checkbox" />归档加密</label>
           </div>
