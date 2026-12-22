@@ -1,5 +1,5 @@
 import * as app from '../../wailsjs/go/main/App'
-import type { manager, tasks } from '../../wailsjs/go/models'
+import type { main, manager, tasks } from '../../wailsjs/go/models'
 
 // errs 的类别码，数值后端定死了，前端只拿来区分情况，不去匹配错误文字
 export const ErrCode = {
@@ -95,6 +95,12 @@ export async function inspectArchive(path: string): Promise<ArchiveInfo> {
   const r = await app.InspectArchive(path)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return { encrypted: r.encrypted, size: r.size }
+}
+
+export async function openLocalRepository(path: string): Promise<main.RepositoryReply> {
+  const r = await app.OpenLocalRepository(path)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r
 }
 
 export async function browseArchive(path: string, password: string): Promise<ArchiveRecord[]> {

@@ -26,6 +26,8 @@ export function ListTasks():Promise<main.TasksReply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
 
+export function OpenLocalRepository(arg1:string):Promise<main.RepositoryReply>;
+
 export function OpenPath(arg1:string):Promise<main.Reply>;
 
 export function PickArchive(arg1:string):Promise<string>;

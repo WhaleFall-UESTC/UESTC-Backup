@@ -5,6 +5,7 @@ import { lastRunForTask } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, phaseLine, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
+import { targetKind, targetLabels } from '../task-target'
 import PathLink from './PathLink.vue'
 
 const props = defineProps<{ task: Task }>()
@@ -45,7 +46,7 @@ const pct = computed(() => {
         <p class="task-meta"><span class="label">上次成功备份</span><span class="value">{{ run?.okAt ? rel(run.okAt) : '从未' }}</span></p>
         <p class="task-meta"><span class="label">用时</span><span class="value">{{ run?.durationNs ? fmtDur(run.durationNs / 1e9) : '—' }}</span></p>
         <p class="task-meta"><span class="label">源</span><PathLink class="value" :path="task.source" label="源目录" /></p>
-        <p class="task-meta"><span class="label">归档</span><PathLink class="value" :path="task.destination" label="归档所在目录" /></p>
+        <p class="task-meta"><span class="label">{{ targetLabels[targetKind(task)] }}</span><span v-if="targetKind(task) === 'remote_repository'" class="value path">{{ task.destination }}</span><PathLink v-else class="value" :path="task.destination" :label="targetKind(task) === 'archive' ? '归档所在目录' : '本地仓库目录'" /></p>
       </template>
     </div>
     <div class="task-tags">

@@ -5,6 +5,7 @@ import { lastRunForTask, type TaskRun } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
+import { targetKind } from '../task-target'
 import PathLink from './PathLink.vue'
 
 const props = defineProps<{ tasks: Task[] }>()
@@ -54,7 +55,7 @@ const rows = computed<Row[]>(() =>
           <th>上次成功备份</th>
           <th>用时</th>
           <th>源</th>
-          <th>归档</th>
+          <th>目标</th>
           <th>状态</th>
           <th class="actions">操作</th>
         </tr>
@@ -76,7 +77,7 @@ const rows = computed<Row[]>(() =>
           <td v-else>{{ r.lastOk }}</td>
           <td>{{ r.running ? '—' : r.duration }}</td>
           <td><PathLink :path="r.task.source" label="源目录" /></td>
-          <td><PathLink :path="r.task.destination" label="归档所在目录" /></td>
+          <td><span v-if="targetKind(r.task) === 'remote_repository'" class="path">{{ r.task.destination }}</span><PathLink v-else :path="r.task.destination" :label="targetKind(r.task) === 'archive' ? '归档所在目录' : '本地仓库目录'" /></td>
           <td><StatusPill :run="r.run" /></td>
           <td class="actions">
             <button v-if="r.running" type="button" class="btn sm secondary" @click="$emit('cancel')">取消</button>

@@ -9,19 +9,31 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"client/internal/backup"
 	"client/internal/errs"
 )
 
+// TargetKind 决定 Destination 是归档路径、仓库目录还是远端标识
+type TargetKind string
+
+// 旧任务缺少类型时使用 TargetArchive
+const (
+	TargetArchive TargetKind = "archive"
+	TargetLocal   TargetKind = "local_repository"
+	TargetRemote  TargetKind = "remote_repository"
+)
+
 // Task 是一条备份任务。口令不落盘，Encrypted 只记这个任务加密，跑的时候口令单独给
 type Task struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Source      string `json:"source"`
-	Destination string `json:"destination"`
-	Algorithm   string `json:"algorithm"`
-	Encrypted   bool   `json:"encrypted"`
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Source      string     `json:"source"`
+	Destination string     `json:"destination"`
+	TargetKind  TargetKind `json:"target_kind"`
+	Algorithm   string     `json:"algorithm"`
+	Encrypted   bool       `json:"encrypted"`
 }
 
 // Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
@@ -43,7 +55,13 @@ func Load(path string) ([]Task, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errs.New(errs.InvalidArgument).At(path)
 	}
-	for _, t := range list {
+	for i := range list {
+		t := &list[i]
+		kind, err := normalizeTarget(t.TargetKind)
+		if err != nil {
+			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
+		}
+		t.TargetKind = kind
 		if t.ID == "" {
 			return nil, errs.Newf(errs.InvalidArgument, "task %q has no ID", t.Name).At(path)
 		}
@@ -109,14 +127,22 @@ func Update(list []Task, name string, t Task) ([]Task, error) {
 	return list, nil
 }
 
-// absTask 把 Source 和 Destination 转成绝对路径
+// absTask 只归一化本地路径
 func absTask(t Task) (Task, error) {
 	var err error
+	if t.TargetKind, err = normalizeTarget(t.TargetKind); err != nil {
+		return Task{}, err
+	}
+	if strings.TrimSpace(t.Source) == "" || strings.TrimSpace(t.Destination) == "" {
+		return Task{}, errs.Newf(errs.InvalidArgument, "task %q: source and destination are required", t.Name)
+	}
 	if t.Source, err = filepath.Abs(t.Source); err != nil {
 		return Task{}, err
 	}
-	if t.Destination, err = filepath.Abs(t.Destination); err != nil {
-		return Task{}, err
+	if t.TargetKind != TargetRemote {
+		if t.Destination, err = filepath.Abs(t.Destination); err != nil {
+			return Task{}, err
+		}
 	}
 	return t, nil
 }
@@ -145,7 +171,7 @@ func Validate(t Task) error {
 	if t.Name == "" {
 		return errs.Newf(errs.InvalidArgument, "task name is empty")
 	}
-	if t.Source == "" {
+	if strings.TrimSpace(t.Source) == "" {
 		return errs.Newf(errs.InvalidArgument, "task %q: source is empty", t.Name)
 	}
 	info, err := os.Stat(t.Source)
@@ -155,11 +181,59 @@ func Validate(t Task) error {
 	if !info.IsDir() {
 		return errs.Newf(errs.InvalidArgument, "task %q: source is not a directory", t.Name)
 	}
-	if t.Destination == "" {
+	if strings.TrimSpace(t.Destination) == "" {
 		return errs.Newf(errs.InvalidArgument, "task %q: destination is empty", t.Name)
 	}
-	if err := backup.CheckDestination(t.Destination, t.Source); err != nil {
+	kind, err := normalizeTarget(t.TargetKind)
+	if err != nil {
 		return err
+	}
+	switch kind {
+	case TargetArchive:
+		return backup.CheckDestination(t.Destination, t.Source)
+	case TargetLocal:
+		return validateLocalDestination(t.Source, t.Destination)
+	}
+	return nil
+}
+
+func normalizeTarget(kind TargetKind) (TargetKind, error) {
+	switch kind {
+	case "", TargetArchive:
+		return TargetArchive, nil
+	case TargetLocal, TargetRemote:
+		return kind, nil
+	default:
+		return "", errs.Newf(errs.InvalidArgument, "unknown target kind %q", kind)
+	}
+}
+
+func validateLocalDestination(source, destination string) error {
+	info, err := os.Stat(destination)
+	if err != nil {
+		return errs.Wrap(err, errs.InvalidArgument).At(destination)
+	}
+	if !info.IsDir() {
+		return errs.Newf(errs.InvalidArgument, "repository target is not a directory").At(destination)
+	}
+	src, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return errs.Wrap(err, errs.InvalidArgument).At(source)
+	}
+	dst, err := filepath.EvalSymlinks(destination)
+	if err != nil {
+		return errs.Wrap(err, errs.InvalidArgument).At(destination)
+	}
+	src, err = filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	dst, err = filepath.Abs(dst)
+	if err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(src, dst); err == nil && filepath.IsLocal(rel) {
+		return errs.Newf(errs.InvalidArgument, "repository is inside the source directory").At(destination)
 	}
 	return nil
 }

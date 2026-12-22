@@ -1,0 +1,164 @@
+package repository
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+const localMarker = ".uestc-backup-v1"
+
+// Local 保存已打开的 v1 仓库目录
+type Local struct {
+	path string
+}
+
+// Path 返回仓库的绝对路径
+func (l *Local) Path() string { return l.path }
+
+// InitLocal 在已有空目录中初始化仓库，或重开同版本仓库
+func InitLocal(dir string) (*Local, error) {
+	local, err := localDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	marker := filepath.Join(local.path, localMarker)
+	entries, err := os.ReadDir(local.path)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) != 0 {
+		return OpenLocal(local.path)
+	}
+	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, fs.ErrExist) {
+		return OpenLocal(local.path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	return local, nil
+}
+
+// OpenLocal 只读检查现有目录的仓库标记
+func OpenLocal(dir string) (*Local, error) {
+	local, err := localDirectory(dir)
+	if err != nil {
+		return nil, err
+	}
+	marker := filepath.Join(local.path, localMarker)
+	info, err := os.Lstat(marker)
+	if err != nil {
+		return nil, fmt.Errorf("无法读取本地仓库标记: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Size() != 0 {
+		return nil, fmt.Errorf("无效的本地仓库标记 %q", marker)
+	}
+	return local, nil
+}
+
+func localDirectory(dir string) (*Local, error) {
+	if strings.TrimSpace(dir) == "" {
+		return nil, errors.New("本地仓库目录为空")
+	}
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%q 不是本地仓库目录", path)
+	}
+	return &Local{path: path}, nil
+}
+
+// ListVersions 从磁盘读取已提交版本，损坏的记录会中止读取
+func (l *Local) ListVersions(ctx context.Context) ([]VersionInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(l.path, "versions")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	list := make([]VersionInfo, 0, len(entries))
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := entry.Name()
+		if filepath.Ext(name) != ".json" {
+			continue
+		}
+		info, err := readVersionInfo(dir, entry)
+		if err != nil {
+			return nil, fmt.Errorf("无效的仓库版本 %q: %w", name, err)
+		}
+		list = append(list, info)
+	}
+	sortVersions(list)
+	return list, nil
+}
+
+func readVersionInfo(dir string, entry fs.DirEntry) (VersionInfo, error) {
+	name := entry.Name()
+	id := strings.TrimSuffix(name, ".json")
+	if !entry.Type().IsRegular() || !validID(id, 32) {
+		return VersionInfo{}, errors.New("版本文件名或类型不合法")
+	}
+	f, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
+		return VersionInfo{}, err
+	}
+	defer func() { _ = f.Close() }()
+	var version Version
+	dec := json.NewDecoder(f)
+	if err := dec.Decode(&version); err != nil {
+		return VersionInfo{}, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return VersionInfo{}, errors.New("版本记录后有额外数据")
+	}
+	if string(version.Info.ID) != id || version.Info.CreatedAt.IsZero() {
+		return VersionInfo{}, errors.New("版本 ID 或创建时间不合法")
+	}
+	for _, block := range version.BlockIDs {
+		if !validID(string(block), 64) {
+			return VersionInfo{}, fmt.Errorf("无效的块 ID %q", block)
+		}
+	}
+	version.Info.CreatedAt = version.Info.CreatedAt.UTC()
+	return version.Info, nil
+}
+
+func validID(id string, length int) bool {
+	if len(id) != length || strings.ToLower(id) != id {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
+}
+
+func sortVersions(list []VersionInfo) {
+	slices.SortFunc(list, func(a, b VersionInfo) int {
+		if order := b.CreatedAt.Compare(a.CreatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+}

@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import * as api from '../api'
 import type { ArchiveInfo, ArchiveRecord, Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
+import { targetKind, targetLabels } from '../task-target'
 import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob, lastJob } from '../store/jobs'
@@ -13,7 +14,7 @@ import ArchiveTree from '../components/ArchiveTree.vue'
 import type { ArchiveSelection } from '../components/ArchiveTree.vue'
 
 type StepKey = 'archive' | 'password' | 'files' | 'options'
-type View = 'pick' | 'flow' | 'progress'
+type View = 'pick' | 'repository' | 'flow' | 'progress'
 
 let lastRestoreJobId = ''
 
@@ -27,12 +28,14 @@ interface SelectedArchive {
 const view = ref<View>('pick')
 const step = ref<StepKey>('archive')
 const archive = ref<SelectedArchive | null>(null)
+const repository = ref<Awaited<ReturnType<typeof api.openLocalRepository>> | null>(null)
 const password = ref('')
 const passwordError = ref('')
 const loading = ref(false)
 const records = ref<ArchiveRecord[]>([])
 const selection = ref<ArchiveSelection>({ only: [], files: 0, bytes: 0 })
 const treeError = ref('')
+const restorableTasks = computed(() => tasks.value.filter((task) => targetKind(task) !== 'remote_repository'))
 const taskInfo = ref<Record<string, ArchiveInfo | string>>({})
 const where = ref<'original' | 'other'>('original')
 const target = ref('')
@@ -130,8 +133,25 @@ async function openArchive(path: string, source = '', name = '') {
   }
 }
 
+async function openRepository(path?: string) {
+  if (loading.value) return
+  loading.value = true
+  try {
+    const dir = path ?? await api.pickFolder('选择本地仓库目录')
+    if (!dir) return
+    repository.value = await api.openLocalRepository(dir)
+    view.value = 'repository'
+  } catch (e) {
+    notify('fail', '无法打开本地仓库', e instanceof Error ? e.message : String(e))
+  } finally {
+    loading.value = false
+  }
+}
+
 function openTask(task: Task) {
-  void openArchive(task.destination, task.source, task.name)
+  const kind = targetKind(task)
+  if (kind === 'local_repository') void openRepository(task.destination)
+  if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
 }
 
 async function chooseFile() {
@@ -314,6 +334,7 @@ function onKeydown(e: KeyboardEvent) {
 
 function loadTaskInfo() {
   for (const task of tasks.value) {
+    if (targetKind(task) !== 'archive') continue
     void api.inspectArchive(task.destination).then(
       (info) => { taskInfo.value[task.name] = info },
       () => { taskInfo.value[task.name] = '归档不可用' },
@@ -337,7 +358,7 @@ onMounted(() => {
     return
   }
   if (requestedTaskID) {
-    const task = tasks.value.find((item) => item.id === requestedTaskID)
+    const task = restorableTasks.value.find((item) => item.id === requestedTaskID)
     if (task) {
       void openTask(task)
       return
@@ -361,9 +382,9 @@ onMounted(() => {
         <div>{{ currentJob.kind === 'restore' ? '有一份归档正在还原。' : '有作业正在运行，等它结束再选择归档。' }}</div>
         <button v-if="currentJob.kind === 'restore'" type="button" class="btn sm ghost" @click="showRunning">查看进度</button>
       </div>
-      <div v-if="tasks.length" class="pick-list">
+      <div v-if="restorableTasks.length" class="pick-list">
         <div
-          v-for="task in tasks"
+          v-for="task in restorableTasks"
           :key="task.name"
           role="link"
           tabindex="0"
@@ -376,17 +397,33 @@ onMounted(() => {
           <span class="entry-text">
             <h3>{{ task.name }}<span v-if="task.encrypted" class="tag">已加密</span></h3>
             <p class="path" :title="task.destination">{{ task.destination }}</p>
-            <p class="hint">{{ taskInfoText(task.name) }}</p>
+            <p class="hint">{{ targetKind(task) === 'archive' ? taskInfoText(task.name) : targetLabels.local_repository }}</p>
           </span>
           <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>开始</span>
         </div>
       </div>
-      <div v-if="tasks.length" class="divider">或者不用任务里的归档</div>
+      <div v-if="restorableTasks.length" class="divider">或者直接选择备份位置</div>
       <div role="link" tabindex="0" class="card pick hoverable" :aria-disabled="loading" @click="chooseFile" @keydown.enter="chooseFile">
         <span class="entry-icon"><svg class="ico"><use href="#i-archive" /></svg></span>
         <span class="entry-text"><h3>从 .dbkp 文件还原</h3><p>选一个归档文件，直接从它还原。</p></span>
         <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>开始</span>
       </div>
+      <button type="button" class="btn secondary" :disabled="loading" @click="openRepository()">打开本地仓库</button>
+    </div>
+  </section>
+
+  <section v-else-if="view === 'repository' && repository" class="page">
+    <div class="narrow-center">
+      <h2 class="pick-title">本地仓库</h2>
+      <p class="path" :title="repository.path">{{ repository.path }}</p>
+      <p v-if="!repository.versions.length" class="hint">暂无备份版本</p>
+      <ul v-else class="pick-list">
+        <li v-for="version in repository.versions" :key="version.id" class="card panel">
+          <time :datetime="version.created_at">{{ new Date(version.created_at).toLocaleString() }}</time>
+          <p class="path">{{ version.id }}</p>
+        </li>
+      </ul>
+      <button type="button" class="btn secondary" @click="view = 'pick'">返回</button>
     </div>
   </section>
 

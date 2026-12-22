@@ -27,6 +27,7 @@ func sampleTask(t *testing.T, name string) tasks.Task {
 		Source:      t.TempDir(),
 		Destination: filepath.Join(t.TempDir(), name+".dbkp"),
 		Algorithm:   "lz77",
+		TargetKind:  tasks.TargetArchive,
 	}
 }
 

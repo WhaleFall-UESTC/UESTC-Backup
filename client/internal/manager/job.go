@@ -43,6 +43,7 @@ type Result struct {
 	Skipped     int           `json:"skipped"`
 	Bytes       int64         `json:"bytes"`
 	Skips       []SkipInfo    `json:"skips"`
+	Excluded    []string      `json:"excluded,omitempty"`
 	Unsupported []string      `json:"unsupported"`
 	Code        int           `json:"code"`
 	Message     string        `json:"message"`
@@ -123,6 +124,9 @@ func StartBackup(name, password string) (string, error) {
 		return "", errs.Newf(errs.InvalidArgument, "task %q not found", name)
 	}
 	t := list[i]
+	if t.TargetKind != tasks.TargetArchive {
+		return "", errs.Newf(errs.InvalidArgument, "增量备份尚未接入")
+	}
 	if t.Encrypted && password == "" {
 		return "", errs.Newf(errs.InvalidArgument, "task %q is encrypted, password is required", t.Name)
 	}

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"client/internal/errs"
+	"client/internal/repository"
 	"client/internal/tasks"
 )
 
@@ -45,7 +46,7 @@ func ListTasks() ([]tasks.Task, error) {
 func AddTask(t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(func(list []tasks.Task) ([]tasks.Task, error) {
+	return rewriteTasks(t.Name, func(list []tasks.Task) ([]tasks.Task, error) {
 		return tasks.Add(list, t)
 	})
 }
@@ -54,7 +55,7 @@ func AddTask(t tasks.Task) error {
 func SaveTask(name string, t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(func(list []tasks.Task) ([]tasks.Task, error) {
+	return rewriteTasks(t.Name, func(list []tasks.Task) ([]tasks.Task, error) {
 		return tasks.Update(list, name, t)
 	})
 }
@@ -75,6 +76,9 @@ func DeleteTask(name string, removeArchive bool) error {
 	if i < 0 {
 		return errs.Newf(errs.InvalidArgument, "task %q not found", name)
 	}
+	if removeArchive && list[i].TargetKind != tasks.TargetArchive {
+		return errs.Newf(errs.InvalidArgument, "只能随单文件任务删除归档")
+	}
 	archive := list[i].Destination
 	list = append(list[:i], list[i+1:]...)
 	if err := saveTasks(path, list); err != nil {
@@ -90,7 +94,7 @@ func DeleteTask(name string, removeArchive bool) error {
 }
 
 // rewriteTasks 读出任务文件，交给 alter 改，再写回去；配置目录不存在就先建
-func rewriteTasks(alter func([]tasks.Task) ([]tasks.Task, error)) error {
+func rewriteTasks(name string, alter func([]tasks.Task) ([]tasks.Task, error)) error {
 	path, err := TasksPath()
 	if err != nil {
 		return err
@@ -101,6 +105,12 @@ func rewriteTasks(alter func([]tasks.Task) ([]tasks.Task, error)) error {
 	}
 	if list, err = alter(list); err != nil {
 		return err
+	}
+	task := list[tasks.Find(list, name)]
+	if task.TargetKind == tasks.TargetLocal {
+		if _, err := repository.InitLocal(task.Destination); err != nil {
+			return errs.Wrapf(err, errs.InvalidArgument, "无法初始化本地仓库").At(task.Destination)
+		}
 	}
 	return saveTasks(path, list)
 }

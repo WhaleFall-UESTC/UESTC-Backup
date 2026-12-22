@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import * as api from '../api'
 import type { Task } from '../api'
+import { targetKind } from '../task-target'
 import { loadTasks, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 
@@ -42,7 +43,7 @@ async function confirmDelete() {
   <div>
     <h2>删除任务</h2>
     <p>确定删除「{{ task.name }}」吗？</p>
-    <label class="delete-option">
+    <label v-if="targetKind(task) === 'archive'" class="delete-option">
       <input v-model="removeArchive" type="checkbox" :disabled="deleting" />
       <span class="delete-option-text">
         <strong>同时删除归档文件</strong>

@@ -14,8 +14,8 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 	src := t.TempDir()
 	path := filepath.Join(t.TempDir(), "tasks.json")
 	want := []Task{
-		{ID: "a", Name: "文档", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77"},
-		{ID: "b", Name: "照片", Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
+		{ID: "a", Name: "文档", TargetKind: TargetArchive, Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77"},
+		{ID: "b", Name: "照片", TargetKind: TargetArchive, Source: src, Destination: filepath.Join(t.TempDir(), "b.dbkp"), Algorithm: "none"},
 	}
 	if err := Save(path, want); err != nil {
 		t.Fatalf("Save() error = %v", err)
@@ -192,7 +192,7 @@ func TestUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Update() error = %v", err)
 	}
-	want := Task{ID: id, Name: "c", Source: src, Destination: dest, Algorithm: "lz77"}
+	want := Task{ID: id, Name: "c", TargetKind: TargetArchive, Source: src, Destination: dest, Algorithm: "lz77"}
 	if list[0] != want {
 		t.Errorf("Update() left the first task as %+v, want %+v", list[0], want)
 	}
