@@ -8,6 +8,7 @@ import { currentPage, openRestoreTask, restoreTaskID } from '../src/store/nav.ts
 
 let server: ViteDevServer
 let TaskCard: Component
+let TaskActionsDialog: Component
 let DeleteTaskDialog: Component
 
 const task = {
@@ -26,6 +27,7 @@ before(async () => {
     appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
   })
+  TaskActionsDialog = (await server.ssrLoadModule('/src/components/TaskActionsDialog.vue')).default
   TaskCard = (await server.ssrLoadModule('/src/components/TaskCard.vue')).default
   DeleteTaskDialog = (await server.ssrLoadModule('/src/components/DeleteTaskDialog.vue')).default
 })
@@ -63,4 +65,24 @@ test('删除弹窗默认保留归档，并允许选择一起删除', async () =>
   assert.match(html, /同时删除归档文件/)
   assert.match(html, /E:\\Backup\\weekly\.dbkp/)
   assert.doesNotMatch(html, /checked/)
+})
+
+test('本地仓库任务可打开仓库，不提供归档校验或删除', async () => {
+  const local = { ...task, target_kind: 'local_repository', destination: 'E:\\Backup' }
+  const actions = await renderToString(createSSRApp(TaskActionsDialog, { task: local }))
+  assert.match(actions, /打开本地仓库/)
+  assert.doesNotMatch(actions, /校验备份/)
+  const removal = await renderToString(createSSRApp(DeleteTaskDialog, { task: local }))
+  assert.doesNotMatch(removal, /type="checkbox"/)
+  const card = await renderToString(createSSRApp(TaskCard, { task: local }))
+  assert.match(card, /aria-label="打开本地仓库目录"/)
+})
+
+test('远端仓库标识只以文本显示', async () => {
+  const remote = { ...task, target_kind: 'remote_repository', destination: 'storage:团队/weekly' }
+  const card = await renderToString(createSSRApp(TaskCard, { task: remote }))
+  assert.match(card, /storage:团队\/weekly/)
+  assert.doesNotMatch(card, /打开(?:归档所在目录|本地仓库目录)/)
+  const actions = await renderToString(createSSRApp(TaskActionsDialog, { task: remote }))
+  assert.doesNotMatch(actions, /还原|打开本地仓库|校验备份/)
 })

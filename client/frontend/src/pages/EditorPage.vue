@@ -6,6 +6,7 @@ import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
+import { targetKind, targetLabels, type TargetKind } from '../task-target'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -27,6 +28,16 @@ const encrypted = ref(false)
 const source = ref('')
 const destDir = ref('')
 const destFile = ref('')
+const kind = ref<TargetKind>('archive')
+const localDir = ref('')
+const remoteID = ref('')
+const targetDir = computed({
+  get: () => kind.value === 'local_repository' ? localDir.value : destDir.value,
+  set: (value: string) => {
+    if (kind.value === 'local_repository') localDir.value = value
+    else destDir.value = value
+  },
+})
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
@@ -35,6 +46,8 @@ const baseName = (p: string) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop()
 
 // 归档全路径，文件名留空用“源目录名.dbkp”
 const dest = computed(() => {
+  if (kind.value === 'remote_repository') return remoteID.value
+  if (kind.value === 'local_repository') return localDir.value.trim()
   const dir = destDir.value.trim()
   if (!dir) return ''
   const base = destFile.value.trim() || (source.value.trim() ? `${baseName(source.value.trim())}.dbkp` : '')
@@ -44,15 +57,17 @@ const dest = computed(() => {
 // Windows 路径不分大小写，斜杠统一、尾部分隔符去掉再比前缀
 const inside = (dst: string, src: string) => {
   const normalize = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
-  return normalize(dst).startsWith(`${normalize(src)}\\`)
+  const target = normalize(dst)
+  const root = normalize(src)
+  return target.startsWith(`${root}\\`) || (kind.value === 'local_repository' && target === root)
 }
 
 async function browse(key: 'source' | 'dir') {
-  const title = key === 'source' ? '选择源目录' : '选择归档的保存位置'
+  const title = key === 'source' ? '选择源目录' : kind.value === 'local_repository' ? '选择本地仓库目录' : '选择归档的保存位置'
   const dir = await api.pickFolder(title)
   if (!dir) return
   if (key === 'source') source.value = dir
-  else destDir.value = dir
+  else targetDir.value = dir
   checkPath(key)
 }
 
@@ -78,6 +93,7 @@ function setError(key: string, msg: string): false {
 function validate(key: TabKey, cross = true): boolean {
   const src = source.value.trim()
   const dst = dest.value
+  const inSource = kind.value !== 'remote_repository' && src && dst && inside(dst, src)
   if (key === 'basic') {
     if (!name.value.trim()) return setError('name', '请填写任务名称')
     if (tasks.value.some((t) => t.name !== editing.value?.name && t.name === name.value.trim()))
@@ -85,11 +101,11 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
-    if (cross && dst && inside(dst, src)) return setError('source', `归档 ${dst} 在源目录里面，换一个位置`)
+    if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
   if (key === 'target') {
-    if (!destDir.value.trim()) return setError('destDir', '请选择归档的保存位置')
-    if (cross && src && inside(dst, src)) return setError('destDir', '归档在源目录里面，换一个位置')
+    if (!dst.trim()) return setError('destDir', kind.value === 'remote_repository' ? '请填写远端仓库标识' : '请选择保存位置')
+    if (cross && inSource) return setError('destDir', '备份目标在源目录里面，换一个位置')
   }
   return true
 }
@@ -101,7 +117,7 @@ function checkPath(key: 'source' | 'dir') {
   clearError(field)
   clearError(other)
   saveError.value = ''
-  const value = key === 'source' ? source.value : destDir.value
+  const value = key === 'source' ? source.value : dest.value
   if (value.trim() || touched) validate(key === 'source' ? 'source' : 'target')
 }
 
@@ -119,6 +135,7 @@ async function save() {
     name: name.value.trim(),
     source: source.value.trim(),
     destination: dest.value,
+    target_kind: kind.value,
     algorithm: algo.value,
     encrypted: encrypted.value,
   }
@@ -185,6 +202,15 @@ onMounted(async () => {
   algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
   encrypted.value = t.encrypted
   source.value = t.source
+  kind.value = targetKind(t)
+  if (kind.value === 'local_repository') {
+    localDir.value = t.destination
+    return
+  }
+  if (kind.value === 'remote_repository') {
+    remoteID.value = t.destination
+    return
+  }
   // 归档路径拆回文件夹和文件名两个框
   const i = Math.max(t.destination.lastIndexOf('\\'), t.destination.lastIndexOf('/'))
   if (i > 0) {
@@ -296,18 +322,31 @@ onMounted(async () => {
           <div class="dest-head">
             <span class="dest-ico"><svg class="ico"><use href="#i-folder" /></svg></span>
             <div class="path">
-              <div class="dest-type">本地文件夹</div>
+              <div class="dest-type">{{ targetLabels[kind] }}</div>
               <div class="dest-path">{{ dest || '还没有选位置' }}</div>
             </div>
           </div>
           <div class="card-body form">
             <div class="form-row">
+              <label for="ed-type">目标类型</label>
+              <select id="ed-type" v-model="kind" class="select" @change="clearErrors">
+                <option v-for="(label, value) in targetLabels" :key="value" :value="value">{{ label }}</option>
+              </select>
+            </div>
+            <div v-if="kind === 'remote_repository'" class="form-row">
+              <label for="ed-repo">仓库标识</label>
+              <div class="field">
+                <input id="ed-repo" v-model="remoteID" class="input" :class="{ invalid: !!errors.destDir }" @input="checkPath('dir')" />
+                <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
+              </div>
+            </div>
+            <div v-else class="form-row">
               <label for="ed-dir">文件夹</label>
               <div class="field">
                 <div class="input-group">
                   <input
                     id="ed-dir"
-                    v-model="destDir"
+                    v-model="targetDir"
                     class="input"
                     :class="{ invalid: !!errors.destDir }"
                     placeholder="E:\bak"
@@ -318,7 +357,7 @@ onMounted(async () => {
                 <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
               </div>
             </div>
-            <div class="form-row">
+            <div v-if="kind === 'archive'" class="form-row">
               <label for="ed-file">文件名</label>
               <div class="field">
                 <input id="ed-file" v-model="destFile" class="input" placeholder="留空就用“源目录名.dbkp”" />
@@ -334,7 +373,7 @@ onMounted(async () => {
         <div class="card panel">
           <div class="panel-title">自动运行</div>
           <p class="hint">定时备份还没有做。任务建好以后，在首页点“立即备份”。</p>
-          <div class="schedule-summary"><span>任务不会自动运行。</span><span>每次备份都覆盖同一份归档。</span></div>
+          <div class="schedule-summary"><span>任务不会自动运行。</span><span v-if="kind === 'archive'">每次备份都覆盖同一份归档。</span></div>
         </div>
       </section>
 
@@ -342,7 +381,7 @@ onMounted(async () => {
         <h2 class="page-title">选项</h2>
         <div class="card panel">
           <div class="panel-title">保留策略</div>
-          <p class="hint">保留策略还没有做。现在每次备份都覆盖同一个归档，没有历史版本可以淘汰。</p>
+          <p class="hint">保留策略还没有做。<template v-if="kind === 'archive'">每次备份都会覆盖同一份归档。</template></p>
         </div>
       </section>
     </form>

@@ -7,6 +7,7 @@ import { computed, ref, watch } from 'vue'
 import * as api from '../api'
 import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
+import { targetKind } from '../task-target'
 import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob } from '../store/jobs'
@@ -40,6 +41,10 @@ function retryTasks() {
 }
 
 function askBackup(t: Task) {
+  if (targetKind(t) !== 'archive') {
+    void startBackup(t, '')
+    return
+  }
   if (currentJob.value) {
     busyTip()
     return
@@ -71,6 +76,7 @@ async function startBackup(t: Task, password: string) {
 }
 
 function askVerify(t: Task) {
+  if (targetKind(t) !== 'archive') return
   if (currentJob.value) {
     busyTip()
     return

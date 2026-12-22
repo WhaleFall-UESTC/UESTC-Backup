@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Task } from '../api'
+import { targetKind } from '../task-target'
 
 defineProps<{ task: Task }>()
 defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
@@ -17,17 +18,18 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
       <div class="action-group">
         <h4>操作</h4>
         <div class="action-grid">
-          <button type="button" class="action" @click="$emit('restore')">
+          <button v-if="targetKind(task) !== 'remote_repository'" type="button" class="action" @click="$emit('restore')">
             <svg class="ico"><use href="#i-restore" /></svg>
-            <span class="action-text"><strong>还原</strong><span>从这个任务的归档里找回文件。</span></span>
+            <span class="action-text"><template v-if="targetKind(task) === 'archive'"><strong>还原</strong><span>从这个任务的归档里找回文件。</span></template>
+              <strong v-else>打开本地仓库</strong></span>
           </button>
           <button type="button" class="action danger" @click="$emit('delete')">
             <svg class="ico"><use href="#i-trash" /></svg>
-            <span class="action-text"><strong>删除</strong><span>删除任务，并可选择删除归档文件。</span></span>
+            <span class="action-text"><strong>删除</strong><span v-if="targetKind(task) === 'archive'">删除任务，并可选择删除归档文件。</span></span>
           </button>
         </div>
       </div>
-      <div class="action-group">
+      <div v-if="targetKind(task) === 'archive'" class="action-group">
         <h4>校验</h4>
         <div class="action-grid">
           <button type="button" class="action" @click="$emit('verify')">
