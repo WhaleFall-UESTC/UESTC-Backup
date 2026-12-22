@@ -1,0 +1,153 @@
+package manager
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"client/internal/backup"
+	"client/internal/errs"
+	"client/internal/repository"
+	"client/internal/tasks"
+)
+
+func TestLocalTaskSaveAndDelete(t *testing.T) {
+	useTempConfig(t)
+	task := sampleTask(t, "local")
+	task.TargetKind = tasks.TargetLocal
+	task.Destination = t.TempDir()
+	if err := AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveTask(task.Name, task); err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListTasks()
+	if err != nil || len(list) != 1 || list[0].Destination != task.Destination || list[0].TargetKind != tasks.TargetLocal {
+		t.Fatalf("ListTasks() = %v, %v, want local task", list, err)
+	}
+	if _, err := StartBackup(task.Name, ""); !errors.Is(err, errs.ErrInvalidArgument) || !strings.Contains(err.Error(), "增量备份尚未接入") {
+		t.Fatalf("StartBackup() = %v, want incremental error", err)
+	}
+	if err := DeleteTask(task.Name, true); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("DeleteTask(true) = %v, want invalid argument", err)
+	}
+	if list, err := ListTasks(); err != nil || len(list) != 1 {
+		t.Fatalf("ListTasks() = %v, %v, want retained task", list, err)
+	}
+	if err := DeleteTask(task.Name, false); err != nil {
+		t.Fatal(err)
+	}
+	local, err := repository.OpenLocal(task.Destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local.Path() != task.Destination {
+		t.Fatalf("Path() = %q, want %q", local.Path(), task.Destination)
+	}
+}
+
+func TestLocalTaskSaveCanRetry(t *testing.T) {
+	useTempConfig(t)
+	task := sampleTask(t, "local")
+	task.TargetKind, task.Destination = tasks.TargetLocal, t.TempDir()
+	cfg, err := TasksPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cfg+".tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddTask(task); err == nil {
+		t.Fatal("AddTask accepted an unwritable configuration")
+	}
+	if _, err := repository.OpenLocal(task.Destination); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cfg + ".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+
+	other := t.TempDir()
+	task.Destination = other
+	if err := AddTask(task); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("AddTask(duplicate) = %v, want invalid argument", err)
+	}
+	if entries, err := os.ReadDir(other); err != nil || len(entries) != 0 {
+		t.Fatalf("ReadDir() = %v, %v, want uninitialized directory", entries, err)
+	}
+}
+
+func TestJobSeparatesExclusionsFromReadFailures(t *testing.T) {
+	useTempConfig(t)
+	src := t.TempDir()
+	for _, name := range []string{"样本.bin", "笔记.txt", "草稿.tmp"} {
+		if err := os.WriteFile(filepath.Join(src, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, failNote := range []bool{true, false} {
+		id, err := start(jobSpec{kind: KindBackup}, func(context.Context, func(backup.Progress)) (*Result, error) {
+			return sampleJobResult(src, func(path string) ([]byte, error) {
+				if failNote && filepath.Base(path) == "笔记.txt" {
+					return nil, os.ErrPermission
+				}
+				return os.ReadFile(path)
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap := waitState(t, id)
+		if snap.State != StateDone || snap.Result == nil {
+			t.Fatalf("GetJob() = %+v, want done with result", snap)
+		}
+		checkExclusionResult(t, snap.Result, failNote)
+	}
+}
+
+func checkExclusionResult(t *testing.T, result *Result, failNote bool) {
+	t.Helper()
+	if !reflect.DeepEqual(result.Excluded, []string{"草稿.tmp"}) {
+		t.Fatalf("Excluded = %v, want 草稿.tmp", result.Excluded)
+	}
+	if failNote {
+		if result.Code != int(errs.PartialBackup) || result.Skipped != 1 || len(result.Skips) != 1 || result.Skips[0].Path != "笔记.txt" {
+			t.Fatalf("Result = %+v, want partial with one read failure", result)
+		}
+	} else if result.Code != 0 || result.Skipped != 0 || len(result.Skips) != 0 {
+		t.Fatalf("Result = %+v, want success with no read failures", result)
+	}
+}
+
+func sampleJobResult(src string, readFile func(string) ([]byte, error)) (*Result, error) {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return nil, err
+	}
+	result := &Result{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if excluded, _ := filepath.Match("*.tmp", name); excluded {
+			result.Excluded = append(result.Excluded, name)
+			continue
+		}
+		if _, err := readFile(filepath.Join(src, name)); err != nil {
+			result.Skips = append(result.Skips, SkipInfo{Path: name, Reason: err.Error()})
+			continue
+		}
+		result.Files++
+	}
+	result.Skipped = len(result.Skips)
+	if result.Skipped > 0 {
+		result.Code = int(errs.PartialBackup)
+	}
+	return result, nil
+}
