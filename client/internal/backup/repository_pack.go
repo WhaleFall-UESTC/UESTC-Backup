@@ -118,7 +118,6 @@ type repositoryPacker struct {
 	seen      map[repository.BlockID]struct{}
 }
 
-//nolint:funlen // 同一文件句柄贯穿分块、校验和源文件复核
 func (p *repositoryPacker) file(ctx context.Context, root *os.Root, r *repositoryRecord) (readErr, storeErr error) {
 	name := filepath.FromSlash(r.Path)
 	before, err := root.Lstat(name)
@@ -140,33 +139,9 @@ func (p *repositoryPacker) file(ctx context.Context, root *os.Root, r *repositor
 	if !os.SameFile(before, opened) {
 		return errSourceChanged, nil
 	}
-	crc := crc64.New(crcTable)
-	buf := make([]byte, min(repositoryBlockSize, max(1, r.Size)))
-	var read int64
-	for {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		n, err := io.ReadFull(f, buf)
-		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			return err, nil
-		}
-		read += int64(n)
-		if read > r.Size {
-			return errSourceChanged, nil
-		}
-		if n > 0 {
-			raw := buf[:n]
-			_, _ = crc.Write(raw)
-			id := repositoryBlockID(raw)
-			if err := p.block(ctx, id, raw); err != nil {
-				return nil, err
-			}
-			r.Blocks = append(r.Blocks, id)
-		}
-		if err != nil {
-			break
-		}
+	read, readErr, storeErr := p.readChunks(ctx, f, r)
+	if readErr != nil || storeErr != nil {
+		return readErr, storeErr
 	}
 	after, err := root.Lstat(name)
 	if err != nil {
@@ -175,8 +150,40 @@ func (p *repositoryPacker) file(ctx context.Context, root *os.Root, r *repositor
 	if read != r.Size || !os.SameFile(before, after) || after.Size() != r.Size || !after.ModTime().Equal(r.ModTime) {
 		return errSourceChanged, nil
 	}
-	r.CRC64 = crc.Sum64()
 	return nil, nil
+}
+
+func (p *repositoryPacker) readChunks(ctx context.Context, f *os.File, r *repositoryRecord) (int64, error, error) {
+	crc := crc64.New(crcTable)
+	buf := make([]byte, min(repositoryBlockSize, max(1, r.Size)))
+	var read int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return read, nil, err
+		}
+		n, err := io.ReadFull(f, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return read, err, nil
+		}
+		read += int64(n)
+		if read > r.Size {
+			return read, errSourceChanged, nil
+		}
+		if n > 0 {
+			raw := buf[:n]
+			_, _ = crc.Write(raw)
+			id := repositoryBlockID(raw)
+			if err := p.block(ctx, id, raw); err != nil {
+				return read, nil, err
+			}
+			r.Blocks = append(r.Blocks, id)
+		}
+		if err != nil {
+			break
+		}
+	}
+	r.CRC64 = crc.Sum64()
+	return read, nil, nil
 }
 
 func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw []byte) error {

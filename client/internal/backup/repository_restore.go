@@ -94,17 +94,21 @@ func (r repositoryRestorer) all(ctx context.Context, manifest repositoryManifest
 			}
 		}
 	}
-	for _, r := range slices.Backward(manifest.Records) {
+	return result, restoreDirectoryAttrs(ctx, root, manifest.Records)
+}
+
+func restoreDirectoryAttrs(ctx context.Context, root *os.Root, records []repositoryRecord) error {
+	for _, r := range slices.Backward(records) {
 		if err := ctx.Err(); err != nil {
-			return result, err
+			return err
 		}
 		if r.Kind == KindDir {
 			if err := applyRepositoryAttrs(root, r.Path, r.Entry); err != nil {
-				return result, err
+				return err
 			}
 		}
 	}
-	return result, ctx.Err()
+	return ctx.Err()
 }
 
 func repositoryRestoreTarget(local *repository.Local, dst string) (*os.Root, error) {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -99,11 +100,28 @@ func TestRepositoryRestoreFailure(t *testing.T) {
 	}
 }
 
+func TestRepositoryManifestPaths(t *testing.T) {
+	cases := [][]string{{"../outside"}, {"name", "name"}, {"file", "file/child"}}
+	if runtime.GOOS == "windows" {
+		cases = append(cases, []string{"File", "file"}, []string{"file."}, []string{"CON.txt"})
+	}
+	for _, names := range cases {
+		manifest := repositoryManifest{Format: 1}
+		for _, name := range names {
+			manifest.Records = append(manifest.Records, repositoryRecord{Entry: Entry{Path: name, Kind: KindFile}})
+		}
+		if err := validateRepositoryManifest(manifest, nil); !errors.Is(err, errs.ErrCorrupted) {
+			t.Errorf("validateRepositoryManifest(%v) = %v, want Corrupted", names, err)
+		}
+	}
+}
+
 func TestRepositoryRestoreRoundTrip(t *testing.T) {
 	for _, algo := range []Algorithm{AlgorithmNone, AlgorithmHuffman, AlgorithmLZ77} {
 		src := t.TempDir()
 		writeFile(t, filepath.Join(src, "中文"), string(bytes.Repeat([]byte("a"), (4<<20)+1)))
 		writeFile(t, filepath.Join(src, "空文件"), "")
+		writeFile(t, filepath.Join(src, "整块"), strings.Repeat("b", repositoryBlockSize))
 		if err := os.Mkdir(filepath.Join(src, "空目录"), 0700); err != nil {
 			t.Fatal(err)
 		}
