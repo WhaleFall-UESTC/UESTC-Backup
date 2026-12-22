@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"client/internal/backup"
@@ -30,8 +29,8 @@ func TestLocalTaskSaveAndDelete(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0].Destination != task.Destination || list[0].TargetKind != tasks.TargetLocal {
 		t.Fatalf("ListTasks() = %v, %v, want local task", list, err)
 	}
-	if _, err := StartBackup(task.Name, ""); !errors.Is(err, errs.ErrInvalidArgument) || !strings.Contains(err.Error(), "增量备份尚未接入") {
-		t.Fatalf("StartBackup() = %v, want incremental error", err)
+	if _, err := StartBackup(task.Name, ""); !errors.Is(err, errs.ErrInvalidArgument) {
+		t.Fatalf("StartBackup() = %v, want missing password", err)
 	}
 	if err := DeleteTask(task.Name, true); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("DeleteTask(true) = %v, want invalid argument", err)
@@ -150,4 +149,58 @@ func sampleJobResult(src string, readFile func(string) ([]byte, error)) (*Result
 		result.Code = int(errs.PartialBackup)
 	}
 	return result, nil
+}
+
+func TestLocalRepositoryBackupJob(t *testing.T) {
+	useTempConfig(t)
+	task := tasks.Task{Name: "local", Source: flatSource(t, 1), Destination: t.TempDir(), Algorithm: "none", TargetKind: tasks.TargetLocal}
+	if err := AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StartBackup(task.Name, ""); err == nil {
+		t.Fatal("StartBackup(empty password) succeeded")
+	}
+	id, err := StartBackup(task.Name, "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := waitState(t, id); s.State != StateDone || s.Result.Files != 1 {
+		t.Fatalf("backup = %+v", s)
+	}
+	local, err := repository.OpenLocal(task.Destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := local.ListVersions(context.Background())
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListVersions = %v, %v", list, err)
+	}
+	useTempConfig(t)
+	id, err = StartRepositoryRestore(task.Destination, list[0].ID, t.TempDir(), "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := waitState(t, id); s.State != StateDone || s.Result.Files != 1 {
+		t.Fatalf("restore = %+v", s)
+	}
+}
+
+func TestLocalRepositoryBackupJobFailure(t *testing.T) {
+	useTempConfig(t)
+	task := tasks.Task{Name: "local", Source: flatSource(t, 1), Destination: t.TempDir(), Algorithm: "none", TargetKind: tasks.TargetLocal}
+	if err := AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(task.Source, task.Source+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Rename(task.Source+"-moved", task.Source) }()
+	id, err := StartBackup(task.Name, "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := waitState(t, id)
+	if s.State != StateFailed || s.Result.Code != int(errs.PartialBackup) || s.Result.Skipped != 1 || len(s.Result.Skips) != 1 {
+		t.Fatalf("backup = %+v, result %+v", s, s.Result)
+	}
 }

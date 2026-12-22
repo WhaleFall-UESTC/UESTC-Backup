@@ -40,6 +40,8 @@ export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
 
 export function StartBackup(arg1:string,arg2:string):Promise<main.JobReply>;
 
+export function StartRepositoryRestore(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.JobReply>;
+
 export function StartRestore(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<main.JobReply>;
 
 export function StartVerify(arg1:string,arg2:string):Promise<main.JobReply>;

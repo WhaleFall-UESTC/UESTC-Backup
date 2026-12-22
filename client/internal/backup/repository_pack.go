@@ -1,0 +1,232 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"hash/crc64"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"client/internal/errs"
+	"client/internal/repository"
+)
+
+// BackupRepository 发布完整且经过认证的本地版本
+//
+//nolint:revive // 与 RestoreRepository 对应
+func BackupRepository(ctx context.Context, local *repository.Local, src string, opts PackOptions) ([]Skip, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !opts.Algorithm.compressible() {
+		return nil, errs.ErrInvalidArgument
+	}
+	source, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return sourceFailure(src, err)
+	}
+	repo, err := filepath.EvalSymlinks(local.Path())
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckDestination(repo, source); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(source)
+	if err != nil {
+		return sourceFailure(src, err)
+	}
+	defer func() { _ = root.Close() }()
+	entries, skips, err := Scan(source)
+	if err != nil {
+		return sourceFailure(src, err)
+	}
+	if len(skips) > 0 {
+		return skips, errs.ErrPartialBackup
+	}
+	codec, err := local.Unlock(ctx, opts.Password, true)
+	if err != nil {
+		return nil, err
+	}
+	pack := repositoryPacker{local: local, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
+	return pack.snapshot(ctx, root, entries, opts.Progress)
+}
+
+//nolint:funlen // 先完成所有节点再发布版本
+func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries []Entry, report func(Progress)) ([]Skip, error) {
+	manifest := repositoryManifest{Format: 1}
+	files, size := countEntries(entries)
+	progress := Progress{Phase: PhasePacking, TotalFiles: files, TotalBytes: size}
+	if report != nil {
+		report(progress)
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		record := repositoryRecord{Entry: e}
+		record.Mode = e.Mode.Perm()
+		switch e.Kind {
+		case KindFile:
+			readErr, err := p.file(ctx, root, &record)
+			if err != nil {
+				return nil, err
+			}
+			if readErr != nil {
+				return sourceFailure(e.Path, readErr)
+			}
+			progress.Path = e.Path
+			progress.DoneFiles++
+			progress.DoneBytes += e.Size
+			if report != nil {
+				report(progress)
+			}
+		case KindSymlink:
+			link, err := root.Readlink(filepath.FromSlash(e.Path))
+			if err != nil {
+				return sourceFailure(e.Path, err)
+			}
+			record.Link = link
+			if int64(len(link)) != e.Size {
+				return sourceFailure(e.Path, errSourceChanged)
+			}
+		case KindDir:
+			record.Size = 0
+		}
+		manifest.Records = append(manifest.Records, record)
+	}
+	return nil, p.commit(ctx, manifest)
+}
+
+var errSourceChanged = errors.New("源文件在备份期间发生变化")
+
+func sourceFailure(path string, err error) ([]Skip, error) {
+	return []Skip{{Path: path, Err: err}}, errs.Wrap(err, errs.PartialBackup).At(path)
+}
+
+type repositoryPacker struct {
+	local     *repository.Local
+	codec     *repository.Codec
+	algorithm Algorithm
+	seen      map[repository.BlockID]struct{}
+}
+
+func (p *repositoryPacker) file(ctx context.Context, root *os.Root, r *repositoryRecord) (readErr, storeErr error) {
+	name := filepath.FromSlash(r.Path)
+	before, err := root.Lstat(name)
+	if err != nil {
+		return err, nil
+	}
+	if !before.Mode().IsRegular() || before.Size() != r.Size || !before.ModTime().Equal(r.ModTime) {
+		return errSourceChanged, nil
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return err, nil
+	}
+	defer func() { _ = f.Close() }()
+	opened, err := f.Stat()
+	if err != nil {
+		return err, nil
+	}
+	if !os.SameFile(before, opened) {
+		return errSourceChanged, nil
+	}
+	read, readErr, storeErr := p.readChunks(ctx, f, r)
+	if readErr != nil || storeErr != nil {
+		return readErr, storeErr
+	}
+	after, err := root.Lstat(name)
+	if err != nil {
+		return err, nil
+	}
+	if read != r.Size || !os.SameFile(before, after) || after.Size() != r.Size || !after.ModTime().Equal(r.ModTime) {
+		return errSourceChanged, nil
+	}
+	return nil, nil
+}
+
+func (p *repositoryPacker) readChunks(ctx context.Context, f *os.File, r *repositoryRecord) (int64, error, error) {
+	crc := crc64.New(crcTable)
+	buf := make([]byte, min(repositoryBlockSize, max(1, r.Size)))
+	var read int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return read, nil, err
+		}
+		n, err := io.ReadFull(f, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return read, err, nil
+		}
+		read += int64(n)
+		if read > r.Size {
+			return read, errSourceChanged, nil
+		}
+		if n > 0 {
+			raw := buf[:n]
+			_, _ = crc.Write(raw)
+			id := repositoryBlockID(raw)
+			if err := p.block(ctx, id, raw); err != nil {
+				return read, nil, err
+			}
+			r.Blocks = append(r.Blocks, id)
+		}
+		if err != nil {
+			break
+		}
+	}
+	r.CRC64 = crc.Sum64()
+	return read, nil, nil
+}
+
+func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw []byte) error {
+	if _, ok := p.seen[id]; ok {
+		return nil
+	}
+	f, err := p.local.OpenBlock(ctx, id)
+	if errors.Is(err, fs.ErrNotExist) {
+		encoded, err := encodeRepositoryBlock(ctx, raw, p.algorithm)
+		if err != nil {
+			return err
+		}
+		sealed, err := p.codec.SealBlock(id, encoded)
+		if err != nil {
+			return err
+		}
+		if err := p.local.PutBlock(ctx, id, bytes.NewReader(sealed)); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	} else if err := f.Close(); err != nil {
+		return err
+	}
+	p.seen[id] = struct{}{}
+	return nil
+}
+
+func (p *repositoryPacker) commit(ctx context.Context, manifest repositoryManifest) error {
+	var id [16]byte
+	rand.Read(id[:])
+	v := repository.Version{Info: repository.VersionInfo{ID: repository.VersionID(hex.EncodeToString(id[:])), CreatedAt: time.Now().UTC()}}
+	for id := range p.seen {
+		v.BlockIDs = append(v.BlockIDs, id)
+	}
+	var err error
+	v.Manifest, err = json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	v.Manifest, err = p.codec.SealManifest(v)
+	if err != nil {
+		return err
+	}
+	return p.local.CommitVersion(ctx, v)
+}

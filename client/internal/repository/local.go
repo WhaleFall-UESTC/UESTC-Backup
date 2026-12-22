@@ -105,45 +105,48 @@ func (l *Local) ListVersions(ctx context.Context) ([]VersionInfo, error) {
 		if filepath.Ext(name) != ".json" {
 			continue
 		}
-		info, err := readVersionInfo(dir, entry)
+		version, err := readLocalVersion(dir, entry)
 		if err != nil {
 			return nil, fmt.Errorf("无效的仓库版本 %q: %w", name, err)
 		}
-		list = append(list, info)
+		list = append(list, version.Info)
 	}
 	sortVersions(list)
 	return list, nil
 }
 
-func readVersionInfo(dir string, entry fs.DirEntry) (VersionInfo, error) {
+func readLocalVersion(dir string, entry fs.DirEntry) (Version, error) {
 	name := entry.Name()
 	id := strings.TrimSuffix(name, ".json")
 	if !entry.Type().IsRegular() || !validID(id, 32) {
-		return VersionInfo{}, errors.New("版本文件名或类型不合法")
+		return Version{}, errors.New("版本文件名或类型不合法")
 	}
 	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
-		return VersionInfo{}, err
+		return Version{}, err
 	}
 	defer func() { _ = f.Close() }()
 	var version Version
-	dec := json.NewDecoder(f)
+	const maxVersionRecord = 160 << 20
+	limited := &io.LimitedReader{R: f, N: maxVersionRecord + 1}
+	dec := json.NewDecoder(limited)
 	if err := dec.Decode(&version); err != nil {
-		return VersionInfo{}, err
+		return Version{}, err
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return VersionInfo{}, errors.New("版本记录后有额外数据")
+	if _, err := dec.Token(); err != io.EOF || limited.N == 0 {
+		return Version{}, errors.New("版本记录后有额外数据")
 	}
 	if string(version.Info.ID) != id || version.Info.CreatedAt.IsZero() {
-		return VersionInfo{}, errors.New("版本 ID 或创建时间不合法")
+		return Version{}, errors.New("版本 ID 或创建时间不合法")
 	}
 	for _, block := range version.BlockIDs {
 		if !validID(string(block), 64) {
-			return VersionInfo{}, fmt.Errorf("无效的块 ID %q", block)
+			return Version{}, fmt.Errorf("无效的块 ID %q", block)
 		}
 	}
 	version.Info.CreatedAt = version.Info.CreatedAt.UTC()
-	return version.Info, nil
+	version.BlockIDs = sortedBlocks(version.BlockIDs)
+	return version, nil
 }
 
 func validID(id string, length int) bool {
