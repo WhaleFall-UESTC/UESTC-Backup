@@ -103,3 +103,52 @@ func checkDenied(t *testing.T, client testRepo, block, version string, status in
 		}
 	}
 }
+
+func TestAccountRepositoryIsolation(t *testing.T) {
+	dir := t.TempDir()
+	api := startServer(t, dir)
+	owners := []testRepo{api.register(t, "alice"), api.register(t, "bob")}
+	if owners[0].id == owners[1].id {
+		t.Fatal("two users share a repository")
+	}
+	// 两边故意用相同的块和版本 ID，仓库内容仍须各自独立
+	block, ver := strings.Repeat("a", 64), strings.Repeat("b", 32)
+	info := fmt.Sprintf(`{"id":%q,"created_at":"2026-12-25T00:00:00Z"}`, ver)
+	payloads := [][]byte{{0, 1, 2}, {3, 4, 5}}
+	var records []string
+	for i, s := range owners {
+		record := fmt.Sprintf(`{"info":%s,"block_ids":[%q],"manifest":%q}`, info, block, []string{"AAEC", "AwQF"}[i])
+		records = append(records, record)
+		s.request(t, "PUT", "/blocks/"+block, payloads[i], 204)
+		s.request(t, "POST", "/versions", []byte(record), 204)
+	}
+	verify := func() {
+		t.Helper()
+		for i, s := range owners {
+			other := owners[1-i]
+			other.base = s.base
+			checkDenied(t, other, block, ver, 404)
+			other.token = ""
+			checkDenied(t, other, block, ver, 401)
+			s.checkJSON(t, "GET", "/versions", "", "["+info+"]")
+			s.checkJSON(t, "GET", "/versions/"+ver, "", records[i])
+			s.request(t, "GET", "/blocks/"+strings.Repeat("c", 64), nil, 404)
+			if got := s.request(t, "GET", "/blocks/"+block, nil, 200); !bytes.Equal(got, payloads[i]) {
+				t.Errorf("GET block for account %d = %x, want %x", i, got, payloads[i])
+			}
+		}
+	}
+	verify()
+	api.Close()
+	api = startServer(t, dir)
+	for i, name := range []string{"alice", "bob"} {
+		api.token = owners[i].token
+		api.request(t, "GET", "/repos", nil, 401)
+		user := api.login(t, name)
+		if user.id != owners[i].id {
+			t.Fatalf("repository after restart = %q, want %q", user.id, owners[i].id)
+		}
+		owners[i] = user
+	}
+	verify()
+}
