@@ -28,7 +28,7 @@ type version struct {
 
 func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) error {
 	var v version
-	if err := readJSON(w, r, &v); err != nil {
+	if err := readJSON(w, r, &v, maxRepoJSON); err != nil {
 		return err
 	}
 	if !versionID.MatchString(v.Info.ID) || v.Info.CreatedAt.IsZero() || len(v.Manifest) == 0 || v.BlockIDs == nil {
@@ -49,7 +49,7 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 		return errInvalid
 	}
 	path := filepath.Join(repo.dir, "versions", v.Info.ID+".json")
-	err = repo.publish(r.Context(), path, bytes.NewReader(data))
+	err = publish(r.Context(), repo.root, path, bytes.NewReader(data))
 	if errors.Is(err, fs.ErrExist) {
 		// 提交响应可能丢失，同一版本按规范化后的记录判等
 		previous, readErr := repo.root.ReadFile(path)

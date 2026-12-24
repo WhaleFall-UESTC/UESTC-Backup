@@ -21,13 +21,14 @@ type Meta struct {
 }
 
 type Store struct {
-	mu    sync.Mutex
-	dir   string
-	metas []Meta
+	mu       sync.Mutex
+	dir      string
+	metas    []Meta
+	sessions map[string]session
 }
 
 func NewStore(dir string) (*Store, error) {
-	s := &Store{dir: dir}
+	s := &Store{dir: dir, sessions: make(map[string]session)}
 	if err := os.MkdirAll(filepath.Join(dir, "blobs"), 0o755); err != nil {
 		return nil, err
 	}

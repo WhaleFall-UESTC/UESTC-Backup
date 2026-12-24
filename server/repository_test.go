@@ -17,10 +17,11 @@ import (
 
 type testRepo struct {
 	*httptest.Server
-	base string
+	base, token, id string
+	store           *Store
 }
 
-func startRepo(t *testing.T, dir string) testRepo {
+func startServer(t *testing.T, dir string) testRepo {
 	t.Helper()
 	store, err := NewStore(dir)
 	if err != nil {
@@ -28,7 +29,12 @@ func startRepo(t *testing.T, dir string) testRepo {
 	}
 	srv := httptest.NewServer(newRouter(store))
 	t.Cleanup(srv.Close)
-	return testRepo{srv, srv.URL + "/repos/test"}
+	return testRepo{Server: srv, base: srv.URL, store: store}
+}
+
+func startRepo(t *testing.T, dir string) testRepo {
+	t.Helper()
+	return startServer(t, dir).register(t, "test")
 }
 
 func (s testRepo) request(t *testing.T, method, path string, data []byte, status int) []byte {
@@ -37,6 +43,9 @@ func (s testRepo) request(t *testing.T, method, path string, data []byte, status
 	if err != nil {
 		t.Fatal(err)
 	}
+	if s.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.token)
+	}
 	resp, err := s.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +53,7 @@ func (s testRepo) request(t *testing.T, method, path string, data []byte, status
 	defer func() { _ = resp.Body.Close() }()
 	b, err := io.ReadAll(resp.Body)
 	if err != nil || resp.StatusCode != status {
-		t.Fatalf("%s %s = %d, %.120q, %v, want %d", method, path, resp.StatusCode, b, err, status)
+		t.Fatalf("%s %s = %d, %v, want %d", method, path, resp.StatusCode, err, status)
 	}
 	return b
 }
@@ -74,11 +83,11 @@ func TestRepositoryBlocks(t *testing.T) {
 		}
 	}
 	s.checkJSON(t, "POST", "/blocks/missing", query, `{"missing":[]}`)
-	files, err := os.ReadDir(filepath.Join(dir, "repo-test", "blocks"))
+	files, err := os.ReadDir(filepath.Join(dir, "repo-"+s.id, "blocks"))
 	if err != nil || len(files) != 2 || files[0].Name() != a || files[1].Name() != b {
 		t.Fatalf("ReadDir(blocks) = %v, %v, want only %s and %s", files, err, a, b)
 	}
-	s.base = s.URL + "/repos/other"
+	s = s.register(t, "other")
 	s.checkJSON(t, "POST", "/blocks/missing", query, missing)
 	s.request(t, "GET", "/blocks/"+a, nil, 404)
 }
@@ -95,7 +104,7 @@ func (s testRepo) interrupt(t *testing.T, method, path string, data []byte) {
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fmt.Fprintf(conn, "%s /repos/test%s HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", method, path, len(data)+1, data); err != nil {
+	if _, err := fmt.Fprintf(conn, "%s /repos/%s%s HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", method, s.id, path, s.token, len(data)+1, data); err != nil {
 		t.Fatal(err)
 	}
 	if err := conn.CloseWrite(); err != nil {
@@ -140,7 +149,7 @@ func TestRepositoryFirstVersion(t *testing.T) {
 	s.request(t, "POST", "/versions", []byte(retry), 204)
 	s.Close()
 
-	s = startRepo(t, dir)
+	s = startServer(t, dir).login(t, "test")
 	s.checkJSON(t, "GET", "/versions", "", "["+info+"]")
 	s.request(t, "POST", "/versions", []byte(version), 204)
 	conflict := strings.Replace(version, "AP8B/g==", "YmFk", 1)
@@ -154,7 +163,7 @@ func TestRepositoryFirstVersion(t *testing.T) {
 			t.Errorf("GET %s = %x, want %x", block, got, data)
 		}
 	}
-	s.base = s.URL + "/repos/other"
+	s = s.register(t, "other")
 	s.checkJSON(t, "GET", "/versions", "", "[]")
 	s.request(t, "GET", path, nil, 404)
 	s.request(t, "POST", "/versions", []byte(version), 409)
