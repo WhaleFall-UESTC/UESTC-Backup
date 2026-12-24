@@ -4,12 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"hash/crc64"
-	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,154 +13,139 @@ import (
 	"client/internal/repository"
 )
 
-// RepositoryRestoreOptions 控制一次整版还原
+// RepositoryRestoreOptions 控制版本还原，Only 为空时还原整版
 type RepositoryRestoreOptions struct {
 	Password string
 	Progress func(Progress)
+	Conflict Conflict
+	Only     []string
 }
 
-// RestoreRepository 校验并还原指定版本到已有空目录
+// RestoreRepository 校验整版后将选中的条目还原到已有目录
 func RestoreRepository(ctx context.Context, local *repository.Local, id repository.VersionID, dst string, opts RepositoryRestoreOptions) (UnpackResult, error) {
-	var result UnpackResult
-	codec, err := local.Unlock(ctx, opts.Password, false)
+	if !opts.Conflict.known() {
+		return UnpackResult{}, errs.Newf(errs.InvalidArgument, "unknown conflict policy %d", opts.Conflict)
+	}
+	target, protected, err := repositoryRestoreTarget(local, dst)
 	if err != nil {
-		return result, err
-	}
-	version, err := local.ReadVersion(ctx, id)
-	if err != nil {
-		return result, errs.Wrap(err, errs.Corrupted)
-	}
-	plain, err := codec.OpenManifest(version)
-	if err != nil {
-		return result, err
-	}
-	var manifest repositoryManifest
-	if err := json.Unmarshal(plain, &manifest); err != nil {
-		return result, errs.Wrap(err, errs.Corrupted)
-	}
-	if err := validateRepositoryManifest(manifest, version.BlockIDs); err != nil {
-		return result, err
-	}
-	root, err := repositoryRestoreTarget(local, dst)
-	if err != nil {
-		return result, err
-	}
-	defer func() { _ = root.Close() }()
-	restore := repositoryRestorer{local: local, codec: codec, root: root}
-	return restore.all(ctx, manifest, opts.Progress)
-}
-
-func (r repositoryRestorer) all(ctx context.Context, manifest repositoryManifest, report func(Progress)) (UnpackResult, error) {
-	var result UnpackResult
-	root := r.root
-	progress := Progress{Phase: PhaseRestoring}
-	for _, r := range manifest.Records {
-		if r.Kind == KindFile {
-			progress.TotalFiles++
-			progress.TotalBytes += r.Size
-		}
-	}
-	if report != nil {
-		report(progress)
-	}
-	slices.SortFunc(manifest.Records, func(a, b repositoryRecord) int { return strings.Compare(a.Path, b.Path) })
-	for _, rec := range manifest.Records {
-		if err := ctx.Err(); err != nil {
-			return result, err
-		}
-		switch rec.Kind {
-		case KindDir:
-			if err := root.Mkdir(rec.Path, 0700); err != nil {
-				return result, err
-			}
-		case KindSymlink:
-			result.Unsupported = append(result.Unsupported, rec.Path)
-		case KindFile:
-			if err := r.file(ctx, rec); err != nil {
-				return result, err
-			}
-			result.Restored++
-			result.Bytes += rec.Size
-			progress.Path = rec.Path
-			progress.DoneFiles = result.Restored
-			progress.DoneBytes = result.Bytes
-			if report != nil {
-				report(progress)
-			}
-		}
-	}
-	return result, restoreDirectoryAttrs(ctx, root, manifest.Records)
-}
-
-func restoreDirectoryAttrs(ctx context.Context, root *os.Root, records []repositoryRecord) error {
-	for _, r := range slices.Backward(records) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if r.Kind == KindDir {
-			if err := applyRepositoryAttrs(root, r.Path, r.Entry); err != nil {
-				return err
-			}
-		}
-	}
-	return ctx.Err()
-}
-
-func repositoryRestoreTarget(local *repository.Local, dst string) (*os.Root, error) {
-	if strings.TrimSpace(dst) == "" {
-		return nil, errs.ErrInvalidArgument
-	}
-	target, err := filepath.EvalSymlinks(dst)
-	if err != nil {
-		return nil, err
-	}
-	repo, err := filepath.EvalSymlinks(local.Path())
-	if err != nil {
-		return nil, err
-	}
-	target, err = filepath.Abs(target)
-	if err != nil {
-		return nil, err
-	}
-	if rel, err := filepath.Rel(repo, target); err == nil && filepath.IsLocal(rel) {
-		return nil, errs.ErrInvalidArgument.At(dst)
+		return UnpackResult{}, err
 	}
 	root, err := os.OpenRoot(target)
 	if err != nil {
-		return nil, err
+		return UnpackResult{}, err
 	}
-	f, err := root.Open(".")
-	if err == nil {
-		var entries []string
-		entries, err = f.Readdirnames(1)
-		_ = f.Close()
-		if len(entries) > 0 {
-			err = errs.ErrInvalidArgument.At(dst)
+	defer func() { _ = root.Close() }()
+	if err := prepareTarget(target, opts.Conflict); err != nil {
+		return UnpackResult{}, err
+	}
+
+	source, err := openRepositorySource(ctx, local, id, opts.Password)
+	if err != nil {
+		return UnpackResult{}, err
+	}
+	if _, err := source.verify(opts.Progress); err != nil {
+		return UnpackResult{}, err
+	}
+
+	r := restorer{
+		source: &repositoryRestoreSource{repositorySource: source, root: root, dst: target},
+		name:   local.Path(), dst: target, conflict: opts.Conflict, only: opts.Only,
+		dirs: map[string]bool{target: true},
+	}
+	source.records = slices.DeleteFunc(source.records, func(rec Record) bool { return !r.selected(rec.Path) })
+	if err := checkProtectedRepository(source.records, protected); err != nil {
+		return UnpackResult{}, err
+	}
+	stats := recordStats(source.records)
+	if opts.Progress != nil {
+		opts.Progress(Progress{Phase: PhaseRestoring, TotalFiles: stats.Files, TotalBytes: stats.Bytes})
+	}
+	result, err := r.run(ctx, stats, opts.Progress)
+	if err != nil {
+		return UnpackResult{}, err
+	}
+	if err := restoreDirectoryAttrs(ctx, root, source.records); err != nil {
+		r.undo()
+		return UnpackResult{}, err
+	}
+	return result, nil
+}
+
+func repositoryRestoreTarget(local *repository.Local, dst string) (string, string, error) {
+	if strings.TrimSpace(dst) == "" {
+		return "", "", errs.ErrInvalidArgument
+	}
+	target, err := filepath.EvalSymlinks(dst)
+	if err != nil {
+		return "", "", err
+	}
+	repo, err := filepath.EvalSymlinks(local.Path())
+	if err != nil {
+		return "", "", err
+	}
+	target, err = filepath.Abs(target)
+	if err != nil {
+		return "", "", err
+	}
+	if rel, err := filepath.Rel(repo, target); err == nil && filepath.IsLocal(rel) {
+		return "", "", errs.ErrInvalidArgument.At(dst)
+	}
+	rel, err := filepath.Rel(target, repo)
+	if err == nil && filepath.IsLocal(rel) {
+		return target, filepath.ToSlash(rel), nil
+	}
+	return target, "", nil
+}
+
+// 目标可以是仓库的上级目录，但所选条目不能写入仓库
+func checkProtectedRepository(records []Record, protected string) error {
+	if protected == "" {
+		return nil
+	}
+	protected = repositoryPathKey(protected)
+	for _, rec := range records {
+		name := repositoryPathKey(rec.Path)
+		if rec.Kind != KindSymlink && (name == protected || strings.HasPrefix(name, protected+"/")) {
+			return errs.ErrInvalidArgument.At(rec.Path)
 		}
 	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		_ = root.Close()
-		return nil, err
+	return nil
+}
+
+type repositoryRestoreSource struct {
+	*repositorySource
+	root *os.Root
+	dst  string
+}
+
+func (r *repositoryRestoreSource) each(visit func(Record) error) error {
+	for _, rec := range r.records {
+		if err := visit(rec); err != nil {
+			return err
+		}
 	}
-	return root, nil
+	return r.ctx.Err()
 }
 
-type repositoryRestorer struct {
-	local *repository.Local
-	codec *repository.Codec
-	root  *os.Root
-}
+func (r *repositoryRestoreSource) skip(Record) error { return nil }
 
-func (r repositoryRestorer) file(ctx context.Context, rec repositoryRecord) error {
+func (r *repositoryRestoreSource) write(rec Record, target string, _ bool) error {
+	name, err := filepath.Rel(r.dst, target)
+	if err != nil {
+		return err
+	}
 	var suffix [16]byte
 	rand.Read(suffix[:])
-	temp := path.Join(path.Dir(rec.Path), ".restore-"+hex.EncodeToString(suffix[:]))
+	temp := filepath.Join(filepath.Dir(name), ".restore-"+hex.EncodeToString(suffix[:]))
 	out, err := r.root.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = r.root.Remove(temp) }()
-	err = r.writeFile(ctx, out, rec)
+	err = r.content(rec, out)
+	if err == nil {
+		err = out.Sync()
+	}
 	closeErr := out.Close()
 	if err != nil {
 		return err
@@ -173,45 +153,27 @@ func (r repositoryRestorer) file(ctx context.Context, rec repositoryRecord) erro
 	if closeErr != nil {
 		return closeErr
 	}
-	if err := ctx.Err(); err != nil {
+	if err := applyRepositoryAttrs(r.root, temp, rec.Entry); err != nil {
 		return err
 	}
-	if err := r.root.Link(temp, rec.Path); err != nil {
+	if err := r.ctx.Err(); err != nil {
 		return err
 	}
-	if err := r.root.Remove(temp); err != nil {
-		return err
-	}
-	return applyRepositoryAttrs(r.root, rec.Path, rec.Entry)
+	return r.root.Rename(temp, name)
 }
 
-func (r repositoryRestorer) writeFile(ctx context.Context, out *os.File, rec repositoryRecord) error {
-	crc := crc64.New(crcTable)
-	remaining := rec.Size
-	for _, id := range rec.Blocks {
+func restoreDirectoryAttrs(ctx context.Context, root *os.Root, records []Record) error {
+	for _, rec := range slices.Backward(records) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		raw, err := readRepositoryBlock(ctx, r.local, r.codec, id)
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
+		if rec.Kind == KindDir {
+			if err := applyRepositoryAttrs(root, rec.Path, rec.Entry); err != nil {
+				return err
 			}
-			return errs.Wrap(err, errs.Corrupted).At(rec.Path)
 		}
-		if int64(len(raw)) != min(repositoryBlockSize, remaining) {
-			return errs.ErrCorrupted.At(rec.Path)
-		}
-		_, _ = crc.Write(raw)
-		if _, err := out.Write(raw); err != nil {
-			return err
-		}
-		remaining -= int64(len(raw))
 	}
-	if remaining != 0 || crc.Sum64() != rec.CRC64 {
-		return errs.ErrCorrupted.At(rec.Path)
-	}
-	return out.Sync()
+	return ctx.Err()
 }
 
 func applyRepositoryAttrs(root *os.Root, name string, e Entry) error {

@@ -85,7 +85,8 @@ func TestRepositoryRestoreFailure(t *testing.T) {
 	if _, err := RestoreRepository(ctx, local, id, inside, opts); !errors.Is(err, errs.ErrInvalidArgument) {
 		t.Fatalf("RestoreRepository(inside repository) = %v", err)
 	}
-	if _, err := RestoreRepository(ctx, local, id, src, opts); !errors.Is(err, errs.ErrInvalidArgument) {
+	// 目标非空和归档还原一样报 TargetNotEmpty；落在仓库里面才是 InvalidArgument
+	if _, err := RestoreRepository(ctx, local, id, src, opts); !errors.Is(err, errs.ErrTargetNotEmpty) {
 		t.Fatalf("RestoreRepository(nonempty) = %v", err)
 	}
 	block := filepath.Join(local.Path(), "blocks", string(repositoryBlockID([]byte("b"))))
