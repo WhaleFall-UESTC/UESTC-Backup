@@ -76,20 +76,41 @@ func Unpack(ctx context.Context, archive, dst, password string, opts UnpackOptio
 	}
 
 	r := &restorer{
-		a: a, archive: archive, dst: dst, conflict: opts.Conflict, only: opts.Only,
+		source: archiveSource{a}, name: archive, dst: dst, conflict: opts.Conflict, only: opts.Only,
 		dirs: map[string]bool{filepath.Clean(dst): true},
 	}
-	if err := r.all(ctx, stats, opts.Progress); err != nil {
+	return r.run(ctx, stats, opts.Progress)
+}
+
+func (r *restorer) run(ctx context.Context, stats Stats, progress func(Progress)) (UnpackResult, error) {
+	if err := r.all(ctx, stats, progress); err != nil {
 		r.undo()
 		return UnpackResult{}, err
 	}
 	return r.result, nil
 }
 
+type restoreSource interface {
+	each(func(Record) error) error
+	skip(Record) error
+	write(Record, string, bool) error
+}
+
+type archiveSource struct{ *archiveReader }
+
+func (a archiveSource) skip(rec Record) error { return a.skipData(rec) }
+
+func (a archiveSource) write(rec Record, target string, overwrite bool) error {
+	if overwrite {
+		return a.replaceFile(rec, target)
+	}
+	return a.restoreFile(rec, target)
+}
+
 // restorer 是一次还原的状态：冲突策略、结果统计、确认过的目录，以及出错时要删掉的东西
 type restorer struct {
-	a        *archiveReader
-	archive  string
+	source   restoreSource
+	name     string
 	dst      string
 	conflict Conflict
 	only     []string
@@ -102,7 +123,7 @@ type restorer struct {
 func (r *restorer) all(ctx context.Context, stats Stats, progress func(Progress)) error {
 	var doneFiles int
 	var doneBytes int64
-	return r.a.each(func(rec Record) error {
+	return r.source.each(func(rec Record) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -114,7 +135,7 @@ func (r *restorer) all(ctx context.Context, stats Stats, progress func(Progress)
 				return err
 			}
 		} else if rec.Kind == KindFile {
-			if err := r.a.skipData(rec); err != nil {
+			if err := r.source.skip(rec); err != nil {
 				return err
 			}
 		}
@@ -153,13 +174,13 @@ func (r *restorer) undo() {
 // validateRecord 检查记录路径和类型，没选中的记录也不能绕过归档校验
 func (r *restorer) validateRecord(rec Record) error {
 	if !filepath.IsLocal(rec.Path) {
-		return errs.Newf(errs.Corrupted, "path %q is not local", rec.Path).At(r.archive)
+		return errs.Newf(errs.Corrupted, "path %q is not local", rec.Path).At(r.name)
 	}
 	switch rec.Kind {
 	case KindFile, KindDir, KindSymlink:
 		return nil
 	default:
-		return errs.Newf(errs.Corrupted, "record kind %d", rec.Kind).At(r.archive)
+		return errs.Newf(errs.Corrupted, "record kind %d", rec.Kind).At(r.name)
 	}
 }
 
@@ -233,7 +254,7 @@ func (r *restorer) writeFile(target string, rec Record) error {
 		switch r.conflict {
 		case ConflictSkip:
 			r.result.Skipped++
-			return r.a.skipData(rec)
+			return r.source.skip(rec)
 		case ConflictFail:
 			return errs.New(errs.TargetNotEmpty).At(rec.Path)
 		case ConflictRename:
@@ -251,14 +272,8 @@ func (r *restorer) writeFile(target string, rec Record) error {
 		r.created = append(r.created, target)
 	}
 
-	var werr error
-	if newFile {
-		werr = r.a.restoreFile(rec, target)
-	} else {
-		werr = r.a.replaceFile(rec, target)
-	}
-	if werr != nil {
-		return werr
+	if err := r.source.write(rec, target, !newFile); err != nil {
+		return err
 	}
 	r.result.Restored++
 	r.result.Bytes += rec.Size
