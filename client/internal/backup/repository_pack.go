@@ -51,6 +51,11 @@ func BackupRepository(ctx context.Context, local *repository.Local, src string, 
 	if len(skips) > 0 {
 		return skips, errs.ErrPartialBackup
 	}
+	lock, err := local.LockOperation(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Close() }()
 	codec, err := local.Unlock(ctx, opts.Password, true)
 	if err != nil {
 		return nil, err

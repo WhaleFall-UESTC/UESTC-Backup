@@ -26,6 +26,11 @@ func RestoreRepository(ctx context.Context, local *repository.Local, id reposito
 	if !opts.Conflict.known() {
 		return UnpackResult{}, errs.Newf(errs.InvalidArgument, "unknown conflict policy %d", opts.Conflict)
 	}
+	lock, err := local.LockOperation(ctx)
+	if err != nil {
+		return UnpackResult{}, err
+	}
+	defer func() { _ = lock.Close() }()
 	target, protected, err := repositoryRestoreTarget(local, dst)
 	if err != nil {
 		return UnpackResult{}, err
