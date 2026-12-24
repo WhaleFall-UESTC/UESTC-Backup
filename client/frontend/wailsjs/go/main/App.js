@@ -78,6 +78,10 @@ export function OpenPath(arg1) {
   return window['go']['main']['App']['OpenPath'](arg1);
 }
 
+export function OpenRemoteRepository(arg1) {
+  return window['go']['main']['App']['OpenRemoteRepository'](arg1);
+}
+
 export function PickArchive(arg1) {
   return window['go']['main']['App']['PickArchive'](arg1);
 }

@@ -95,7 +95,7 @@ type RepositoryDeleteReply struct {
 	Warning string               `json:"warning,omitempty"`
 }
 
-// RepositoryReply 返回本地仓库路径和已提交版本
+// RepositoryReply 返回仓库位置和已提交版本
 type RepositoryReply struct {
 	Reply
 	Path     string                   `json:"path"`
@@ -214,7 +214,7 @@ func (a *App) DeleteTask(name string, removeArchive bool) Reply {
 
 // StartBackup 起一个备份作业，成功时带作业号，进度和结果看事件
 func (a *App) StartBackup(name, password string) JobReply {
-	return startJob(manager.StartBackup(name, password))
+	return startJob(a.remote.StartBackup(name, password))
 }
 
 // StartVerify 起一个校验作业，成功时带作业号
@@ -222,14 +222,14 @@ func (a *App) StartVerify(archive, password string) JobReply {
 	return startJob(manager.StartVerify(archive, password))
 }
 
-// StartRepositoryRestore 起一个本地仓库还原作业
+// StartRepositoryRestore 起一个仓库还原作业
 func (a *App) StartRepositoryRestore(path, versionID string, opts manager.RepositoryRestoreOptions) JobReply {
-	return startJob(manager.StartRepositoryRestore(path, repository.VersionID(versionID), opts))
+	return startJob(a.remote.StartRepositoryRestore(path, repository.VersionID(versionID), opts))
 }
 
-// StartRepositoryVerify 起一个本地仓库版本校验作业
+// StartRepositoryVerify 起一个仓库版本校验作业
 func (a *App) StartRepositoryVerify(path, versionID, password string) JobReply {
-	return startJob(manager.StartRepositoryVerify(path, repository.VersionID(versionID), password))
+	return startJob(a.remote.StartRepositoryVerify(path, repository.VersionID(versionID), password))
 }
 
 // StartRestore 起一个还原作业，only 为空时还原整份归档。conflict 取 backup.Conflict 的值：
@@ -278,9 +278,9 @@ func (a *App) DeleteRepositoryVersion(path, versionID, password string) Reposito
 	return RepositoryDeleteReply{Reply: reply(err), ID: result.ID, Warning: result.Warning}
 }
 
-// BrowseRepository 读出本地仓库指定版本的文件清单
+// BrowseRepository 读出仓库指定版本的文件清单
 func (a *App) BrowseRepository(path, versionID, password string) RecordsReply {
-	return recordsReply(manager.BrowseRepository(path, repository.VersionID(versionID), password))
+	return recordsReply(a.remote.BrowseRepository(path, repository.VersionID(versionID), password))
 }
 
 func recordsReply(records []backup.Record, err error) RecordsReply {

@@ -366,6 +366,8 @@ export namespace manager {
 	    code: number;
 	    message: string;
 	    duration: number;
+	    uploaded_blocks?: number;
+	    uploaded_manifests?: number;
 
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
@@ -383,6 +385,8 @@ export namespace manager {
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.duration = source["duration"];
+	        this.uploaded_blocks = source["uploaded_blocks"];
+	        this.uploaded_manifests = source["uploaded_manifests"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

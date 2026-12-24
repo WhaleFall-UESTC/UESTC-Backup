@@ -48,6 +48,9 @@ type Result struct {
 	Code        int           `json:"code"`
 	Message     string        `json:"message"`
 	Duration    time.Duration `json:"duration"`
+
+	UploadedBlocks    int `json:"uploaded_blocks,omitempty"`
+	UploadedManifests int `json:"uploaded_manifests,omitempty"`
 }
 
 // Snapshot 是作业在某一刻的完整状态，事件和查询发的都是它
@@ -115,6 +118,11 @@ var taskAlgorithms = map[string]backup.Algorithm{
 
 // StartBackup 起备份作业并返回作业号；任务不存在、校验不过或加密任务没给口令时当场报错
 func StartBackup(name, password string) (string, error) {
+	return (&RemoteSession{}).StartBackup(name, password)
+}
+
+// StartBackup 使用当前客户端的登录状态运行任务
+func (s *RemoteSession) StartBackup(name, password string) (string, error) {
 	list, err := ListTasks()
 	if err != nil {
 		return "", err
@@ -124,15 +132,12 @@ func StartBackup(name, password string) (string, error) {
 		return "", errs.Newf(errs.InvalidArgument, "task %q not found", name)
 	}
 	t := list[i]
-	if t.TargetKind == tasks.TargetLocal {
-		algo, ok := taskAlgorithms[t.Algorithm]
-		if !ok {
-			return "", errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
-		}
-		return startRepositoryBackup(t, algo, password)
+	algo, ok := taskAlgorithms[t.Algorithm]
+	if !ok {
+		return "", errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
 	}
-	if t.TargetKind != tasks.TargetArchive {
-		return "", errs.Newf(errs.InvalidArgument, "远端仓库备份尚未接入")
+	if t.TargetKind == tasks.TargetLocal || t.TargetKind == tasks.TargetRemote {
+		return s.startRepositoryBackup(t, algo, password)
 	}
 	if _, _, err := SplitArchivePath(t.Destination); err != nil {
 		return "", err
@@ -142,10 +147,6 @@ func StartBackup(name, password string) (string, error) {
 	}
 	if err := tasks.Validate(t); err != nil {
 		return "", err
-	}
-	algo, ok := taskAlgorithms[t.Algorithm]
-	if !ok {
-		return "", errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
 	}
 	// 归档加没加密跟着任务标记走，没标记的任务不给口令，密文归档不会被悄悄换成明文
 	if !t.Encrypted {
