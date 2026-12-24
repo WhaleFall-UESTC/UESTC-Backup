@@ -116,12 +116,6 @@ export async function startBackup(name: string, password: string): Promise<strin
   return r.job_id ?? ''
 }
 
-export async function deleteRepositoryVersion(path: string, version: string, password: string) {
-  const r = await app.DeleteRepositoryVersion(path, version, password)
-  if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r
-}
-
 export async function browseRepository(path: string, version: string, password: string): Promise<ArchiveRecord[]> {
   const r = await app.BrowseRepository(path, version, password)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
