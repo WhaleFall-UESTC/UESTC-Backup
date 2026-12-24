@@ -49,7 +49,7 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 		return errInvalid
 	}
 	path := filepath.Join(repo.dir, "versions", v.Info.ID+".json")
-	err = repo.publish(r.Context(), path, bytes.NewReader(data))
+	err = publish(r.Context(), repo.root, path, bytes.NewReader(data))
 	if errors.Is(err, fs.ErrExist) {
 		// 提交响应可能丢失，同一版本按规范化后的记录判等
 		previous, readErr := repo.root.ReadFile(path)

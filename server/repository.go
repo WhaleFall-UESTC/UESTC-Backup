@@ -66,17 +66,17 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
 }
 
 // 临时文件与发布目标同目录，硬链接只允许第一个写完的请求占用最终名称
-func (repo repository) publish(ctx context.Context, path string, src io.Reader) error {
+func publish(ctx context.Context, root *os.Root, path string, src io.Reader) error {
 	dir := filepath.Dir(path)
-	if err := repo.root.MkdirAll(dir, 0700); err != nil {
+	if err := root.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	tmp := filepath.Join(dir, ".pending-"+rand.Text())
-	f, err := repo.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = repo.root.Remove(tmp) }()
+	defer func() { _ = root.Remove(tmp) }()
 	n, err := io.Copy(f, src)
 	if err == nil && n == 0 {
 		err = errInvalid
@@ -94,7 +94,7 @@ func (repo repository) publish(ctx context.Context, path string, src io.Reader) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return repo.root.Link(tmp, path)
+	return root.Link(tmp, path)
 }
 
 func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error {
@@ -105,7 +105,7 @@ func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error {
 	// 4 MiB 原始块之外还要容纳编码头和加密开销
 	body := http.MaxBytesReader(w, r.Body, 5<<20)
 	path := filepath.Join(repo.dir, "blocks", id)
-	err := repo.publish(r.Context(), path, body)
+	err := publish(r.Context(), repo.root, path, body)
 	if errors.Is(err, fs.ErrExist) {
 		err = repo.checkBlock(id)
 	}
