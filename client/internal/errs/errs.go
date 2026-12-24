@@ -21,6 +21,7 @@ const (
 	WrongPassword
 	PartialBackup
 	JobBusy
+	RemoteLoginRequired
 )
 
 var phrases = map[Code]string{
@@ -34,6 +35,8 @@ var phrases = map[Code]string{
 	WrongPassword:      "wrong password",
 	PartialBackup:      "backup skipped files",
 	JobBusy:            "another job is running",
+
+	RemoteLoginRequired: "请重新登录远端服务",
 }
 
 // String 返回类别的固定说法。
