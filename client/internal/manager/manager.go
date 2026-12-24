@@ -46,7 +46,7 @@ func ListTasks() ([]tasks.Task, error) {
 func AddTask(t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(t.Name, func(list []tasks.Task) ([]tasks.Task, error) {
+	return rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
 		return tasks.Add(list, t)
 	})
 }
@@ -55,7 +55,7 @@ func AddTask(t tasks.Task) error {
 func SaveTask(name string, t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(t.Name, func(list []tasks.Task) ([]tasks.Task, error) {
+	return rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
 		return tasks.Update(list, name, t)
 	})
 }
@@ -94,7 +94,12 @@ func DeleteTask(name string, removeArchive bool) error {
 }
 
 // rewriteTasks 读出任务文件，交给 alter 改，再写回去；配置目录不存在就先建
-func rewriteTasks(name string, alter func([]tasks.Task) ([]tasks.Task, error)) error {
+func rewriteTasks(t tasks.Task, alter func([]tasks.Task) ([]tasks.Task, error)) error {
+	if t.TargetKind == "" || t.TargetKind == tasks.TargetArchive {
+		if _, _, err := SplitArchivePath(t.Destination); err != nil {
+			return err
+		}
+	}
 	path, err := TasksPath()
 	if err != nil {
 		return err
@@ -106,7 +111,7 @@ func rewriteTasks(name string, alter func([]tasks.Task) ([]tasks.Task, error)) e
 	if list, err = alter(list); err != nil {
 		return err
 	}
-	task := list[tasks.Find(list, name)]
+	task := list[tasks.Find(list, t.Name)]
 	if task.TargetKind == tasks.TargetLocal {
 		if _, err := repository.InitLocal(task.Destination); err != nil {
 			return errs.Wrapf(err, errs.InvalidArgument, "无法初始化本地仓库").At(task.Destination)

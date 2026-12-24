@@ -6,6 +6,8 @@ import {manager} from '../models';
 
 export function AddTask(arg1:tasks.Task):Promise<main.Reply>;
 
+export function ArchivePath(arg1:string,arg2:string,arg3:string):Promise<main.ArchivePathReply>;
+
 export function BrowseArchive(arg1:string,arg2:string):Promise<main.RecordsReply>;
 
 export function BrowseRepository(arg1:string,arg2:string,arg3:string):Promise<main.RecordsReply>;
@@ -41,6 +43,8 @@ export function PickFolder(arg1:string):Promise<string>;
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 
 export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
+
+export function SplitArchivePath(arg1:string):Promise<main.ArchivePathReply>;
 
 export function StartBackup(arg1:string,arg2:string):Promise<main.JobReply>;
 

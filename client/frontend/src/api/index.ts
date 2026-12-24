@@ -151,6 +151,16 @@ export async function cancelJob(id: string): Promise<void> {
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
+export async function archivePath(source: string, dir: string, file: string): Promise<string> {
+  const r = await app.ArchivePath(source, dir, file)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.path
+}
+
+export function splitArchivePath(path: string): Promise<main.ArchivePathReply> {
+  return app.SplitArchivePath(path)
+}
+
 export async function addTask(task: Task): Promise<void> {
   const r = await app.AddTask(task)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
