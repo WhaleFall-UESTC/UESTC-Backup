@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
+	"slices"
 
 	"client/internal/errs"
 	"client/internal/repository"
@@ -40,7 +42,7 @@ func DeleteRepositoryVersion(ctx context.Context, local *repository.Local, id re
 		return RepositoryDeleteResult{}, err
 	}
 
-	blocks, scanErr := unreferencedBlocks(ctx, local, codec, target)
+	blocks, scanErr := unreferencedBlocks(ctx, local, codec, deletionSet{id: target.BlockIDs})
 	result := RepositoryDeleteResult{ID: id}
 	if scanErr != nil {
 		result.Warning = "无法确认其余版本的块引用，已保留数据块。"
@@ -55,17 +57,22 @@ func DeleteRepositoryVersion(ctx context.Context, local *repository.Local, id re
 	return result, nil
 }
 
-func unreferencedBlocks(ctx context.Context, local *repository.Local, codec *repository.Codec, target repository.Version) ([]repository.BlockID, error) {
+// 只收集通过清单认证的待删版本的引用
+type deletionSet map[repository.VersionID][]repository.BlockID
+
+func unreferencedBlocks(ctx context.Context, local *repository.Local, codec *repository.Codec, targets deletionSet) ([]repository.BlockID, error) {
 	versions, err := local.ListVersions(ctx)
 	if err != nil {
 		return nil, err
 	}
 	candidates := make(map[repository.BlockID]bool)
-	for _, id := range target.BlockIDs {
-		candidates[id] = true
+	for _, blocks := range targets {
+		for _, id := range blocks {
+			candidates[id] = true
+		}
 	}
 	for _, info := range versions {
-		if info.ID == target.Info.ID {
+		if _, deleting := targets[info.ID]; deleting {
 			continue
 		}
 		version, err := local.ReadVersion(ctx, info.ID)
@@ -79,11 +86,5 @@ func unreferencedBlocks(ctx context.Context, local *repository.Local, codec *rep
 			delete(candidates, id)
 		}
 	}
-	var blocks []repository.BlockID
-	for _, id := range target.BlockIDs {
-		if candidates[id] {
-			blocks = append(blocks, id)
-		}
-	}
-	return blocks, ctx.Err()
+	return slices.Sorted(maps.Keys(candidates)), ctx.Err()
 }
