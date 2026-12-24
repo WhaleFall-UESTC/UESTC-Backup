@@ -40,3 +40,9 @@ type Store interface {
 	// ReadVersion 返回规范化的块集合及原始清单，缺失返回 fs.ErrNotExist
 	ReadVersion(ctx context.Context, id VersionID) (Version, error)
 }
+
+// EncryptedStore 在客户端解锁仓库，存取层只接收密文
+type EncryptedStore interface {
+	Store
+	Unlock(ctx context.Context, password string, initialize bool) (*Codec, error)
+}

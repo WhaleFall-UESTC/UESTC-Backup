@@ -52,18 +52,11 @@ func (l *Local) Unlock(ctx context.Context, password string, initialize bool) (*
 		}
 		return c, err
 	}
-	header := append([]byte{envelopeVersion}, make([]byte, 32)...)
-	rand.Read(header[1:])
-	header = binary.BigEndian.AppendUint32(header, repositoryRounds)
-	c, err = deriveCodec(password, header)
+	c, data, err := newMetadata(password)
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := c.seal("metadata", "", header, []byte(verifier), len(verifier))
-	if err != nil {
-		return nil, err
-	}
-	err = publishLocalFile(ctx, path, bytes.NewReader(append(header, sealed...)))
+	err = publishLocalFile(ctx, path, bytes.NewReader(data))
 	if errors.Is(err, fs.ErrExist) {
 		return readUnlock(ctx, path, password)
 	}
@@ -71,6 +64,21 @@ func (l *Local) Unlock(ctx context.Context, password string, initialize bool) (*
 		return nil, err
 	}
 	return c, nil
+}
+
+func newMetadata(password string) (*Codec, []byte, error) {
+	header := append([]byte{envelopeVersion}, make([]byte, 32)...)
+	rand.Read(header[1:])
+	header = binary.BigEndian.AppendUint32(header, repositoryRounds)
+	c, err := deriveCodec(password, header)
+	if err != nil {
+		return nil, nil, err
+	}
+	sealed, err := c.seal("metadata", "", header, []byte(verifier), len(verifier))
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, append(header, sealed...), nil
 }
 
 func (l *Local) canInitialize() (bool, error) {
@@ -112,6 +120,10 @@ func readUnlock(ctx context.Context, path, password string) (*Codec, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	return decodeMetadata(ctx, f, password)
+}
+
+func decodeMetadata(ctx context.Context, f io.Reader, password string) (*Codec, error) {
 	data, err := io.ReadAll(io.LimitReader(f, int64(metadataSize+1)))
 	if err != nil {
 		return nil, err
