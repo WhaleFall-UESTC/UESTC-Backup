@@ -11,19 +11,22 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"client/internal/errs"
+	"client/internal/repository"
 )
 
 // RemoteSession 将令牌限定在一次登录的服务地址，切换账号和刷新仓库串行执行
 type RemoteSession struct {
-	mu     sync.Mutex
-	client *http.Client
-	server string
-	token  string
+	mu      sync.Mutex
+	client  *http.Client
+	server  string
+	token   string
+	targets []string
 }
 
 var remoteID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -95,6 +98,7 @@ func (s *RemoteSession) clear() {
 		s.client.CloseIdleConnections()
 	}
 	s.client = nil
+	s.targets = nil
 	s.server, s.token = "", ""
 }
 
@@ -122,7 +126,25 @@ func (s *RemoteSession) list(ctx context.Context) ([]string, error) {
 		}
 		targets = append(targets, s.server+"/repos/"+repo.ID)
 	}
+	s.targets = slices.Clone(targets)
 	return targets, nil
+}
+
+// OpenRemote 只将令牌发送给本次登录列出的仓库，任务文件不能指定另一个主机
+func (s *RemoteSession) OpenRemote(target string) (*repository.Remote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Contains(s.targets, target) {
+		return nil, errs.New(errs.RemoteLoginRequired)
+	}
+	return repository.NewRemote(s.client, target, s.token), nil
+}
+
+func (s *RemoteSession) openRepository(path string) (repository.EncryptedStore, error) {
+	if strings.HasPrefix(path, "https://") {
+		return s.OpenRemote(path)
+	}
+	return repository.OpenLocal(path)
 }
 
 func (s *RemoteSession) request(ctx context.Context, method, path string, body io.Reader, result any) error {

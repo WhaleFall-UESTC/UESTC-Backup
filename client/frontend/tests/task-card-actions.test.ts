@@ -88,6 +88,18 @@ test('远端仓库标识只以文本显示', async () => {
   assert.doesNotMatch(actions, /还原|打开本地仓库|校验备份/)
 })
 
+test('远端备份登录后单独输入仓库口令', async () => {
+  const PasswordDialog = (await server.ssrLoadModule('/src/components/PasswordDialog.vue')).default
+  const remote = { ...task, target_kind: 'remote_repository', destination: 'https://backup.example/repos/team' }
+  const form = await renderToString(createSSRApp(PasswordDialog, { task: remote, verb: '备份', loginRequired: true }))
+  assert.match(form, /remote-server[^>]*readonly/)
+  assert.match(form, /登录密码/)
+  assert.doesNotMatch(form, /开始备份/)
+  const unlocked = await renderToString(createSSRApp(PasswordDialog, { task: remote, verb: '备份' }))
+  assert.match(unlocked, /仓库口令/)
+  assert.doesNotMatch(unlocked, /登录密码|归档是加密的/)
+})
+
 test('编辑和还原共用远端目标，重开时显示服务地址和仓库 ID', async () => {
   const RemoteTarget = (await server.ssrLoadModule('/src/components/RemoteTarget.vue')).default
   const destination = 'https://backup.example:8443/repos/team-1'

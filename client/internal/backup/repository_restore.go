@@ -24,16 +24,16 @@ type RepositoryRestoreOptions struct {
 // RestoreRepository 校验整版后将选中的条目还原到已有目录
 //
 //nolint:funlen // 同一仓库锁覆盖整版校验、恢复和失败回滚
-func RestoreRepository(ctx context.Context, local *repository.Local, id repository.VersionID, dst string, opts RepositoryRestoreOptions) (UnpackResult, error) {
+func RestoreRepository(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, dst string, opts RepositoryRestoreOptions) (UnpackResult, error) {
 	if !opts.Conflict.known() {
 		return UnpackResult{}, errs.Newf(errs.InvalidArgument, "unknown conflict policy %d", opts.Conflict)
 	}
-	lock, err := local.LockOperation(ctx)
+	release, err := lockRepository(ctx, store)
 	if err != nil {
 		return UnpackResult{}, err
 	}
-	defer func() { _ = lock.Close() }()
-	target, protected, err := repositoryRestoreTarget(local, dst)
+	defer release()
+	target, protected, err := repositoryRestoreTarget(store, dst)
 	if err != nil {
 		return UnpackResult{}, err
 	}
@@ -46,7 +46,7 @@ func RestoreRepository(ctx context.Context, local *repository.Local, id reposito
 		return UnpackResult{}, err
 	}
 
-	source, err := openRepositorySource(ctx, local, id, opts.Password)
+	source, err := openRepositorySource(ctx, store, id, opts.Password)
 	if err != nil {
 		return UnpackResult{}, err
 	}
@@ -56,7 +56,7 @@ func RestoreRepository(ctx context.Context, local *repository.Local, id reposito
 
 	r := restorer{
 		source: &repositoryRestoreSource{repositorySource: source, root: root, dst: target},
-		name:   local.Path(), dst: target, conflict: opts.Conflict, only: opts.Only,
+		name:   string(id), dst: target, conflict: opts.Conflict, only: opts.Only,
 		dirs: map[string]bool{target: true},
 	}
 	source.records = slices.DeleteFunc(source.records, func(rec Record) bool { return !r.selected(rec.Path) })
@@ -78,7 +78,7 @@ func RestoreRepository(ctx context.Context, local *repository.Local, id reposito
 	return result, nil
 }
 
-func repositoryRestoreTarget(local *repository.Local, dst string) (string, string, error) {
+func repositoryRestoreTarget(store repository.Store, dst string) (string, string, error) {
 	if strings.TrimSpace(dst) == "" {
 		return "", "", errs.ErrInvalidArgument
 	}
@@ -86,11 +86,15 @@ func repositoryRestoreTarget(local *repository.Local, dst string) (string, strin
 	if err != nil {
 		return "", "", err
 	}
-	repo, err := filepath.EvalSymlinks(local.Path())
+	target, err = filepath.Abs(target)
 	if err != nil {
 		return "", "", err
 	}
-	target, err = filepath.Abs(target)
+	local, ok := store.(*repository.Local)
+	if !ok {
+		return target, "", nil
+	}
+	repo, err := filepath.EvalSymlinks(local.Path())
 	if err != nil {
 		return "", "", err
 	}

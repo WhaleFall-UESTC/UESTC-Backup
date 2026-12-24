@@ -73,8 +73,8 @@ func decodeRepositoryBlock(encoded []byte) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func readRepositoryBlock(ctx context.Context, local *repository.Local, codec *repository.Codec, id repository.BlockID) ([]byte, error) {
-	in, err := local.OpenBlock(ctx, id)
+func readRepositoryBlock(ctx context.Context, store repository.Store, codec *repository.Codec, id repository.BlockID) ([]byte, error) {
+	in, err := store.OpenBlock(ctx, id)
 	if err != nil {
 		return nil, err
 	}

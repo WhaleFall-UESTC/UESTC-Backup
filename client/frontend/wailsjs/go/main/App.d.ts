@@ -42,6 +42,8 @@ export function OpenLocalRepository(arg1:string):Promise<main.RepositoryReply>;
 
 export function OpenPath(arg1:string):Promise<main.Reply>;
 
+export function OpenRemoteRepository(arg1:string):Promise<main.RepositoryReply>;
+
 export function PickArchive(arg1:string):Promise<string>;
 
 export function PickFolder(arg1:string):Promise<string>;

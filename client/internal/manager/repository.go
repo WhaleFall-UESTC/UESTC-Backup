@@ -9,21 +9,31 @@ import (
 	"client/internal/tasks"
 )
 
-func startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string) (string, error) {
+func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string) (string, error) {
 	if password == "" {
 		return "", errs.Newf(errs.InvalidArgument, "请输入仓库口令")
 	}
+	var store repository.EncryptedStore
+	var err error
+	if t.TargetKind == tasks.TargetRemote {
+		store, err = s.OpenRemote(t.Destination)
+	} else {
+		store, err = repository.OpenLocal(t.Destination)
+	}
+	if err != nil {
+		return "", err
+	}
 	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		local, err := repository.OpenLocal(t.Destination)
-		if err != nil {
-			return nil, err
-		}
 		var last backup.Progress
-		skips, err := backup.BackupRepository(ctx, local, t.Source, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
+		skips, err := backup.BackupRepository(ctx, store, t.Source, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
 			last = p
 			emit(p)
 		}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
+		if remote, ok := store.(*repository.Remote); ok {
+			result.UploadedBlocks = remote.UploadedBlocks
+			result.UploadedManifests = remote.UploadedManifests
+		}
 		if err == nil {
 			result.Files = last.DoneFiles
 			result.Bytes = last.DoneBytes
@@ -59,42 +69,57 @@ func DeleteRepositoryVersion(path string, id repository.VersionID, password stri
 
 // BrowseRepository 读取指定版本的文件清单
 func BrowseRepository(path string, id repository.VersionID, password string) ([]backup.Record, error) {
+	return (&RemoteSession{}).BrowseRepository(path, id, password)
+}
+
+// BrowseRepository 解密本地或远端版本的清单
+func (s *RemoteSession) BrowseRepository(path string, id repository.VersionID, password string) ([]backup.Record, error) {
 	if path == "" || id == "" || password == "" {
 		return nil, errs.ErrInvalidArgument
 	}
-	local, err := repository.OpenLocal(path)
+	store, err := s.openRepository(path)
 	if err != nil {
 		return nil, err
 	}
-	return backup.BrowseRepository(context.Background(), local, id, password)
+	return backup.BrowseRepository(context.Background(), store, id, password)
 }
 
 // StartRepositoryVerify 启动指定仓库版本的校验作业
 func StartRepositoryVerify(path string, id repository.VersionID, password string) (string, error) {
+	return (&RemoteSession{}).StartRepositoryVerify(path, id, password)
+}
+
+// StartRepositoryVerify 从当前会话对应的仓库校验版本
+func (s *RemoteSession) StartRepositoryVerify(path string, id repository.VersionID, password string) (string, error) {
 	if path == "" || id == "" || password == "" {
 		return "", errs.ErrInvalidArgument
 	}
+	store, err := s.openRepository(path)
+	if err != nil {
+		return "", err
+	}
 	return start(jobSpec{kind: KindVerify, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		local, err := repository.OpenLocal(path)
-		if err != nil {
-			return nil, err
-		}
-		stats, err := backup.VerifyRepository(ctx, local, id, password, backup.VerifyOptions{Progress: emit})
+		stats, err := backup.VerifyRepository(ctx, store, id, password, backup.VerifyOptions{Progress: emit})
 		return &Result{Files: stats.Files, Bytes: stats.Bytes}, err
 	})
 }
 
 // StartRepositoryRestore 启动仓库版本还原作业
 func StartRepositoryRestore(path string, id repository.VersionID, opts RepositoryRestoreOptions) (string, error) {
+	return (&RemoteSession{}).StartRepositoryRestore(path, id, opts)
+}
+
+// StartRepositoryRestore 从当前会话对应的仓库还原版本
+func (s *RemoteSession) StartRepositoryRestore(path string, id repository.VersionID, opts RepositoryRestoreOptions) (string, error) {
 	if path == "" || id == "" || opts.Dst == "" || opts.Password == "" || opts.Conflict < int(backup.ConflictFail) || opts.Conflict > int(backup.ConflictRename) {
 		return "", errs.ErrInvalidArgument
 	}
+	store, err := s.openRepository(path)
+	if err != nil {
+		return "", err
+	}
 	return start(jobSpec{kind: KindRestore, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		local, err := repository.OpenLocal(path)
-		if err != nil {
-			return nil, err
-		}
-		r, err := backup.RestoreRepository(ctx, local, id, opts.Dst, backup.RepositoryRestoreOptions{
+		r, err := backup.RestoreRepository(ctx, store, id, opts.Dst, backup.RepositoryRestoreOptions{
 			Password: opts.Password, Progress: emit, Conflict: backup.Conflict(opts.Conflict), Only: opts.Only,
 		})
 		return &Result{Files: r.Restored, Bytes: r.Bytes, Skipped: r.Skipped, Renamed: r.Renamed, Unsupported: r.Unsupported}, err

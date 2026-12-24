@@ -317,7 +317,7 @@ onMounted(async () => {
               </select>
               <span v-if="kind !== 'archive'" id="ed-encryption" class="hint" aria-live="polite">
                 {{ kind === 'local_repository' ? '仓库始终加密。首次备份设置口令，以后使用同一口令。'
-                  : '仓库始终加密。远端备份与还原尚未接入。' }}
+                  : '客户端先加密再上传。请妥善保管仓库口令，登录密码不能代替仓库口令。' }}
               </span>
             </div>
           </div>

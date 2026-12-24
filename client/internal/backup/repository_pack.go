@@ -9,7 +9,6 @@ import (
 	"errors"
 	"hash/crc64"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -18,10 +17,10 @@ import (
 	"client/internal/repository"
 )
 
-// BackupRepository 发布完整且经过认证的本地版本
+// BackupRepository 在客户端封装数据块和清单，所有块写入后再发布版本
 //
 //nolint:revive // 与 RestoreRepository 对应
-func BackupRepository(ctx context.Context, local *repository.Local, src string, opts PackOptions) ([]Skip, error) {
+func BackupRepository(ctx context.Context, store repository.EncryptedStore, src string, opts PackOptions) ([]Skip, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -32,12 +31,14 @@ func BackupRepository(ctx context.Context, local *repository.Local, src string, 
 	if err != nil {
 		return sourceFailure(src, err)
 	}
-	repo, err := filepath.EvalSymlinks(local.Path())
-	if err != nil {
-		return nil, err
-	}
-	if err := CheckDestination(repo, source); err != nil {
-		return nil, err
+	if local, ok := store.(*repository.Local); ok {
+		repo, err := filepath.EvalSymlinks(local.Path())
+		if err != nil {
+			return nil, err
+		}
+		if err := CheckDestination(repo, source); err != nil {
+			return nil, err
+		}
 	}
 	root, err := os.OpenRoot(source)
 	if err != nil {
@@ -51,17 +52,30 @@ func BackupRepository(ctx context.Context, local *repository.Local, src string, 
 	if len(skips) > 0 {
 		return skips, errs.ErrPartialBackup
 	}
+	release, err := lockRepository(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	codec, err := store.Unlock(ctx, opts.Password, true)
+	if err != nil {
+		return nil, err
+	}
+	pack := repositoryPacker{store: store, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
+	return pack.snapshot(ctx, root, entries, opts.Progress)
+}
+
+// 远端对象由服务端原子发布，只有本地仓库会与版本删除共用文件锁
+func lockRepository(ctx context.Context, store repository.Store) (func(), error) {
+	local, ok := store.(*repository.Local)
+	if !ok {
+		return func() {}, nil
+	}
 	lock, err := local.LockOperation(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = lock.Close() }()
-	codec, err := local.Unlock(ctx, opts.Password, true)
-	if err != nil {
-		return nil, err
-	}
-	pack := repositoryPacker{local: local, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
-	return pack.snapshot(ctx, root, entries, opts.Progress)
+	return func() { _ = lock.Close() }, nil
 }
 
 //nolint:funlen // 先完成所有节点再发布版本
@@ -117,7 +131,7 @@ func sourceFailure(path string, err error) ([]Skip, error) {
 }
 
 type repositoryPacker struct {
-	local     *repository.Local
+	store     repository.Store
 	codec     *repository.Codec
 	algorithm Algorithm
 	seen      map[repository.BlockID]struct{}
@@ -195,8 +209,14 @@ func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw
 	if _, ok := p.seen[id]; ok {
 		return nil
 	}
-	f, err := p.local.OpenBlock(ctx, id)
-	if errors.Is(err, fs.ErrNotExist) {
+	missing, err := p.store.MissingBlocks(ctx, []repository.BlockID{id})
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		if len(missing) != 1 || missing[0] != id {
+			return errs.ErrCorrupted
+		}
 		encoded, err := encodeRepositoryBlock(ctx, raw, p.algorithm)
 		if err != nil {
 			return err
@@ -205,13 +225,9 @@ func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw
 		if err != nil {
 			return err
 		}
-		if err := p.local.PutBlock(ctx, id, bytes.NewReader(sealed)); err != nil {
+		if err := p.store.PutBlock(ctx, id, bytes.NewReader(sealed)); err != nil {
 			return err
 		}
-	} else if err != nil {
-		return err
-	} else if err := f.Close(); err != nil {
-		return err
 	}
 	p.seen[id] = struct{}{}
 	return nil
@@ -233,5 +249,5 @@ func (p *repositoryPacker) commit(ctx context.Context, manifest repositoryManife
 	if err != nil {
 		return err
 	}
-	return p.local.CommitVersion(ctx, v)
+	return p.store.CommitVersion(ctx, v)
 }

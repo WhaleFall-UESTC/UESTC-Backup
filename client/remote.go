@@ -31,6 +31,16 @@ func (a *App) ForgetRemote() {
 	a.remote.Forget()
 }
 
+// OpenRemoteRepository 列出当前账号选定仓库中已发布的版本
+func (a *App) OpenRemoteRepository(target string) RepositoryReply {
+	store, err := a.remote.OpenRemote(target)
+	if err != nil {
+		return RepositoryReply{Reply: reply(err)}
+	}
+	versions, err := store.ListVersions(a.ctx)
+	return RepositoryReply{Reply: reply(err), Path: target, Versions: versions}
+}
+
 func (a *App) checkRemoteTarget(task tasks.Task) error {
 	if task.TargetKind != tasks.TargetRemote {
 		return nil

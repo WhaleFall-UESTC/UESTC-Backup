@@ -75,6 +75,9 @@ func TestRemoteTarget(t *testing.T) {
 	if app.SaveTask(task.Name, task).Code == 0 {
 		t.Fatal("saved previous account's repository")
 	}
+	if app.OpenRemoteRepository(task.Destination).Code != int(errs.RemoteLoginRequired) {
+		t.Fatal("previous account's repository was still accessible")
+	}
 	bad := app.LoginRemote(srv.URL, "alice", "wrong", cert)
 	if bad.Code == 0 || app.ListRemoteRepositories().Code == 0 {
 		t.Fatal("failed login retained the old session")
