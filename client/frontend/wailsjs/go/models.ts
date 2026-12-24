@@ -368,6 +368,8 @@ export namespace manager {
 	    duration: number;
 	    uploaded_blocks?: number;
 	    uploaded_manifests?: number;
+	    expired_versions?: number;
+	    retention_warning?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
@@ -387,6 +389,8 @@ export namespace manager {
 	        this.duration = source["duration"];
 	        this.uploaded_blocks = source["uploaded_blocks"];
 	        this.uploaded_manifests = source["uploaded_manifests"];
+	        this.expired_versions = source["expired_versions"];
+	        this.retention_warning = source["retention_warning"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -537,6 +541,20 @@ export namespace manager {
 
 export namespace repository {
 
+	export class Retention {
+	    mode: string;
+	    value: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Retention(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.value = source["value"];
+	    }
+	}
 	export class VersionInfo {
 	    id: string;
 	    // Go type: time
@@ -583,6 +601,7 @@ export namespace tasks {
 	    target_kind: string;
 	    algorithm: string;
 	    encrypted: boolean;
+	    retention: repository.Retention;
 
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -597,7 +616,26 @@ export namespace tasks {
 	        this.target_kind = source["target_kind"];
 	        this.algorithm = source["algorithm"];
 	        this.encrypted = source["encrypted"];
+	        this.retention = this.convertValues(source["retention"], repository.Retention);
 	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

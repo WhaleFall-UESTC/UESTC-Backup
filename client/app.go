@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
@@ -256,6 +257,31 @@ func (a *App) OpenLocalRepository(path string) RepositoryReply {
 	}
 	versions, err := local.ListVersions(a.ctx)
 	return RepositoryReply{Reply: reply(err), Path: local.Path(), Versions: versions}
+}
+
+// PreviewRetention 预演现在成功备份一次后会到期的版本，不初始化或修改仓库
+func (a *App) PreviewRetention(path string, policy repository.Retention) RepositoryReply {
+	if err := policy.Validate(); err != nil {
+		return RepositoryReply{Reply: reply(err)}
+	}
+	var r RepositoryReply
+	if strings.HasPrefix(path, "https://") {
+		r = a.OpenRemoteRepository(path)
+	} else {
+		r = a.OpenLocalRepository(path)
+		if r.Code != 0 {
+			if entries, err := os.ReadDir(path); err == nil && len(entries) == 0 {
+				return RepositoryReply{Path: path, Versions: []repository.VersionInfo{}}
+			}
+		}
+	}
+	if r.Code != 0 {
+		return r
+	}
+	now := time.Now()
+	versions := append([]repository.VersionInfo{{CreatedAt: now}}, r.Versions...)
+	expired, err := policy.Expired(versions, now)
+	return RepositoryReply{Reply: reply(err), Path: path, Versions: expired}
 }
 
 // InspectArchive 只读公共头，返回是否加密和归档大小
