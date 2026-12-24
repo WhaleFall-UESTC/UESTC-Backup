@@ -141,13 +141,13 @@ CLI 任务默认保存在当前目录的 `tasks.json`，可以通过 `-config` �
 - 整份还原、GUI 单文件或子目录选择、四种冲突策略
 - 扫描或读取失败时记录跳过项；CLI 以非零退出码表示部分备份
 - Wails 桌面界面的任务管理、进度、取消、通知和最近 200 条运行记录
-- 服务端支持注册、登录、退出和私有仓库，按仓库保存数据块和版本清单
+- 服务端支持 HTTPS、注册、登录、退出和私有仓库，按仓库保存数据块和版本清单
 
 ### 尚未实现
 
 - 客户端对接远端增量备份和自动保留策略
 - 定时备份、实时备份、文件筛选和 dry-run
-- 网盘目标和 TLS 传输
+- 网盘目标
 - 符号链接还原；管道、socket、设备文件和 Windows 目录联接会跳过
 - 设置页、第三方库清单和系统信息页
 
@@ -166,7 +166,7 @@ client/
   frontend/            Vue 3 + Vite 前端
   wails.json           Wails 配置
 server/
-  main.go              HTTP 服务入口
+  main.go              HTTPS 服务入口
   accounts.go          账号和仓库归属
   auth.go              登录会话和仓库访问控制
   repository.go        块查缺、读写和原子发布
@@ -196,24 +196,60 @@ CI 还会执行 `gofmt`、`go vet` 和前端生产构建，配置见 [lint.yml](
 
 ## 服务端
 
-服务端将数据保存在启动目录下的 `data/`，需要支持硬链接的文件系统。TLS 尚未接入，当前只监听 `127.0.0.1:8080`。从仓库根目录启动服务：
+服务端只接受 TLS 1.3 及以上的 HTTPS 连接。直接在 `server/` 运行 `go run .` 时，默认监听 `127.0.0.1:8443`，证书须包含这个 IP。可用 `-addr`、`-cert`、`-key`、`-data` 指定监听地址、证书、私钥和数据目录。
+
+### 在 Linux 上启动 Docker 容器
+
+以下命令用于一次独立联测。准备 Docker 和 OpenSSL 3，用有 Docker 权限的普通用户在新检出的仓库中执行。将 `192.0.2.10` 换成 Windows 能访问的 Linux 主机 IPv4 地址，只向测试机开放 TCP 8443。若使用域名，证书的 `subjectAltName` 改为 `DNS:实际域名`，两端也用该域名访问。
 
 ```bash
 cd server
-go run .
+host=192.0.2.10
+umask 077
+mkdir -p certs data
+test ! -e certs/server.key && \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 7 \
+  -subj '/CN=uestc-backup' -addext "subjectAltName=IP:$host" \
+  -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+  -keyout certs/server.key -out certs/server.crt
+sha256sum certs/server.crt
+docker build -t uestc-backup:local .
+start_backup_server() {
+  docker run -d --name uestc-backup-test --user "$(id -u):$(id -g)" \
+    -p "$host:8443:8443" -v "$PWD/certs:/certs:ro" -v "$PWD/data:/data" \
+    uestc-backup:local
+}
+start_backup_server
+curl --retry 5 --retry-connrefused --cacert certs/server.crt "https://$host:8443/healthz"
 ```
 
-另开终端检查：
+看到 `OK` 后保留此终端。容器只读挂载 `certs/`，私钥 `server.key` 留在 Linux。账号和仓库都保存在宿主机的 `data/`，所在文件系统须支持硬链接。重建时保留这两个目录，无需重新签发证书。
+
+### 在 Windows 上验证上传、下载和容器重建
+
+Windows 需要 Go 1.26 和同一版本源码。在仓库的 `server\certs\` 下放入从 Linux 可信传输的 `server.crt`。从仓库根目录打开 PowerShell，核对下列哈希与 Linux 的 `sha256sum` 输出一致。
+
+```powershell
+cd server
+Get-FileHash .\certs\server.crt -Algorithm SHA256
+```
+
+将地址换成证书对应的地址。测试客户端只在本次运行中信任指定证书，不修改 Windows 证书库。它会生成两个随机账号，测试数据会留在 `data/` 中。
+
+```powershell
+go test -c -o check-https.exe .
+.\check-https.exe -test.run '^TestContainerHTTPS$' -test.v -target https://192.0.2.10:8443 -ca .\certs\server.crt
+```
+
+等 Windows 显示 `RECREATE`，在原 Linux 终端执行以下命令。
 
 ```bash
-curl http://127.0.0.1:8080/healthz
+docker rm -f uestc-backup-test
+start_backup_server
+curl --retry 5 --retry-connrefused --cacert certs/server.crt "https://$host:8443/healthz"
 ```
 
-输出：
-
-```text
-OK
-```
+看到 `OK` 后在 Windows 输入 `ready` 并回车。出现 `PASS` 表示客户端拒绝了不受信任或主机名不匹配的证书，重建后旧会话失效，两个账号重新登录后各自读回原始版本和数据块，访问对方仓库仍返回 404。
 
 ### 账号与会话
 

@@ -1,0 +1,38 @@
+name: Container HTTPS
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/scripts/check-container-https.sh'
+      - '.github/workflows/container-https.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-linux:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Build native Windows test client
+        working-directory: server
+        run: go test -c -o check-https.exe .
+      - name: Import Ubuntu into WSL2
+        run: |
+          $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
+          $name = 'ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz'
+          $image = Join-Path $env:RUNNER_TEMP $name
+          curl.exe -fsSL --retry 3 "$base/$name" -o $image
+          if ($LASTEXITCODE) { throw 'Ubuntu download failed' }
+          $hash = (Get-FileHash $image -Algorithm SHA256).Hash
+          $sums = curl.exe -fsSL --retry 3 "$base/SHA256SUMS"
+          if ($LASTEXITCODE -or -not ($sums -match "^$hash\s+\*?$([regex]::Escape($name))$")) { throw 'Ubuntu checksum mismatch' }
+          wsl.exe --import BackupCI "$env:LOCALAPPDATA\BackupCI" $image --version 2
+      - name: Connect Windows client to Linux Docker before and after recreation
+        run: wsl.exe -d BackupCI -u root --exec bash .github/scripts/check-container-https.sh
