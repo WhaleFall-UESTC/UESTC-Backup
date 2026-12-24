@@ -100,6 +100,27 @@ test('远端备份登录后单独输入仓库口令', async () => {
   assert.doesNotMatch(unlocked, /登录密码|归档是加密的/)
 })
 
+test('仓库保留策略默认保留全部，按版数或天数时只接受正整数', async () => {
+  const { retentionPolicy } = await server.ssrLoadModule('/src/task-target.ts')
+  assert.deepEqual(retentionPolicy('all', ''), { mode: 'all', value: 0 })
+  for (const mode of ['count', 'days']) {
+    assert.deepEqual(retentionPolicy(mode, 2), { mode, value: 2 })
+    for (const n of ['', 0, -1, 0.5, NaN, Infinity, 2147483648]) {
+      assert.equal(retentionPolicy(mode, n), null)
+    }
+  }
+  const Options = (await server.ssrLoadModule('/src/components/RetentionOptions.vue')).default
+  const props = { path: '/repo', mode: 'all', amount: '' }
+  const html = await renderToString(createSSRApp(Options, props))
+  assert.match(html, /保留全部/)
+  assert.match(html, /最近 N 版/)
+  assert.match(html, /最近 N 天/)
+  assert.doesNotMatch(html, /预览到期版本/)
+  const days = await renderToString(createSSRApp(Options, { ...props, mode: 'days', amount: 7 }))
+  assert.match(days, /24 小时/)
+  assert.match(days, /预览到期版本/)
+})
+
 test('编辑和还原共用远端目标，重开时显示服务地址和仓库 ID', async () => {
   const RemoteTarget = (await server.ssrLoadModule('/src/components/RemoteTarget.vue')).default
   const destination = 'https://backup.example:8443/repos/team-1'

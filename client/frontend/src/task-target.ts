@@ -10,3 +10,10 @@ export const targetLabels: Record<TargetKind, string> = {
   local_repository: '本地仓库',
   remote_repository: '远端仓库',
 }
+
+export function retentionPolicy(mode: string, amount: number | '') {
+  if (mode === 'all') return { mode, value: 0 }
+  if (mode !== 'count' && mode !== 'days') return null
+  if (!amount || !Number.isInteger(amount) || amount < 1 || amount > 2147483647) return null
+  return { mode, value: amount }
+}
