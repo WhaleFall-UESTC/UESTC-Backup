@@ -22,29 +22,13 @@ func TestDeleteRepositoryVersion(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			local, first, second, sample := deletionFixture(t)
-			other, err := repository.OpenLocal(local.Path())
-			if err != nil {
-				t.Fatal(err)
-			}
-			restoreDeletionSample(t, other, first.ID, strings.Repeat("a", repositoryBlockSize)+"tail", true)
-			restoreDeletionSample(t, other, second.ID, sample, false)
-			version, err := local.ReadVersion(ctx, second.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var saved []byte
-			record := filepath.Join(local.Path(), "versions", string(second.ID)+".json")
+			restoreDeletionSample(t, local, first.ID, strings.Repeat("a", repositoryBlockSize)+"tail", true)
+			restoreDeletionSample(t, local, second.ID, sample, false)
+			var repair func()
 			if damaged {
-				saved, err = os.ReadFile(record)
-				if err != nil {
-					t.Fatal(err)
-				}
-				altered := strings.Replace(string(saved), string(version.BlockIDs[0]), strings.Repeat("0", 64), 1)
-				if err := os.WriteFile(record, []byte(altered), 0600); err != nil {
-					t.Fatal(err)
-				}
+				repair = damageVersionReferences(t, local, second.ID)
 			}
-			result, err := DeleteRepositoryVersion(ctx, other, first.ID, "password")
+			result, err := DeleteRepositoryVersion(ctx, local, first.ID, "password")
 			if err != nil || result.ID != first.ID || (result.Warning != "") != damaged {
 				t.Fatalf("DeleteRepositoryVersion = %+v, %v", result, err)
 			}
@@ -53,10 +37,8 @@ func TestDeleteRepositoryVersion(t *testing.T) {
 			}
 			assertDeletionBlocks(t, local, !damaged, "note", strings.Repeat("a", repositoryBlockSize))
 			assertDeletionBlocks(t, local, false, "tail", "orphan", strings.Repeat("b", repositoryBlockSize))
-			if damaged {
-				if err := os.WriteFile(record, saved, 0600); err != nil {
-					t.Fatal(err)
-				}
+			if repair != nil {
+				repair()
 			}
 			reopened, err := repository.OpenLocal(local.Path())
 			if err != nil {
@@ -79,6 +61,19 @@ func TestDeleteRepositoryVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+func damageVersionReferences(t *testing.T, local *repository.Local, id repository.VersionID) func() {
+	t.Helper()
+	record := filepath.Join(local.Path(), "versions", string(id)+".json")
+	saved := readFile(t, record)
+	shared := repositoryBlockID([]byte("tail"))
+	altered := strings.Replace(saved, string(shared), strings.Repeat("0", 64), 1)
+	if altered == saved {
+		t.Fatalf("version %s does not list shared block %s", id, shared)
+	}
+	writeFile(t, record, altered)
+	return func() { writeFile(t, record, saved) }
 }
 
 func TestDeleteRepositoryVersionCleanupInterrupted(t *testing.T) {

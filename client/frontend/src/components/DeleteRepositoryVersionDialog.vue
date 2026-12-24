@@ -36,7 +36,7 @@ async function confirmDelete() {
   <form autocomplete="off" @submit.prevent="confirmDelete">
     <h2>删除备份版本</h2>
     <p>所选版本删除后无法还原。</p>
-    <p class="path" :title="path">{{ path }}</p>
+    <p style="overflow-wrap: anywhere">{{ path }}</p>
     <p><time :datetime="createdAt">{{ new Date(createdAt).toLocaleString() }}</time> · {{ id }}</p>
     <label class="field">
       <span>仓库口令</span>

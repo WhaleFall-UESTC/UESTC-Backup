@@ -19,23 +19,8 @@ func TestRepositoryBindingDeleteAfterTaskRemoval(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("HOME", config)
 	app := &App{ctx: context.Background()}
-	src, dir := t.TempDir(), t.TempDir()
-	task := tasks.Task{Name: "repository", Source: src, Destination: dir, TargetKind: "local_repository"}
-	if err := manager.AddTask(task); err != nil {
-		t.Fatal(err)
-	}
-	local, err := repository.OpenLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sample := range []string{"old", "new"} {
-		if err := os.WriteFile(filepath.Join(src, "sample"), []byte(sample), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := backup.BackupRepository(context.Background(), local, src, backup.PackOptions{Password: "password"}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	task := createRepositoryTaskWithVersions(t)
+	dir := task.Destination
 	if got := app.DeleteTask(task.Name, false); got.Code != 0 {
 		t.Fatalf("DeleteTask = %+v", got)
 	}
@@ -65,4 +50,26 @@ func TestRepositoryBindingDeleteAfterTaskRemoval(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(dst, "sample")); err != nil || string(got) != "new" {
 		t.Fatalf("ReadFile(restored sample) = %q, %v, want new", got, err)
 	}
+}
+
+func createRepositoryTaskWithVersions(t *testing.T) tasks.Task {
+	t.Helper()
+	src, dir := t.TempDir(), t.TempDir()
+	task := tasks.Task{Name: "repository", Source: src, Destination: dir, TargetKind: tasks.TargetLocal}
+	if err := manager.AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	local, err := repository.OpenLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []string{"old", "new"} {
+		if err := os.WriteFile(filepath.Join(src, "sample"), []byte(sample), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := backup.BackupRepository(context.Background(), local, src, backup.PackOptions{Password: "password"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return task
 }
