@@ -134,6 +134,9 @@ func StartBackup(name, password string) (string, error) {
 	if t.TargetKind != tasks.TargetArchive {
 		return "", errs.Newf(errs.InvalidArgument, "远端仓库备份尚未接入")
 	}
+	if _, _, err := SplitArchivePath(t.Destination); err != nil {
+		return "", err
+	}
 	if t.Encrypted && password == "" {
 		return "", errs.Newf(errs.InvalidArgument, "task %q is encrypted, password is required", t.Name)
 	}
