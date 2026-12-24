@@ -63,7 +63,8 @@ function announce(s: Snapshot) {
     notify('warn', `${kind}完成，但记录未保存`, r.message)
   } else {
     const title = s.kind === 'backup' ? '备份完成' : s.kind === 'verify' ? '校验通过' : '还原完成'
-    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。`)
+    const upload = r.uploaded_manifests ? `上传 ${r.uploaded_blocks ?? 0} 个数据块、${r.uploaded_manifests} 份版本清单。` : ''
+    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}`)
   }
 }
 

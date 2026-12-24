@@ -105,6 +105,12 @@ export async function openLocalRepository(path: string): Promise<main.Repository
   return r
 }
 
+export async function openRemoteRepository(target: string): Promise<main.RepositoryReply> {
+  const r = await app.OpenRemoteRepository(target)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r
+}
+
 export async function loginRemote(address: string, username: string, password: string, certificate: string) {
   const r = await app.LoginRemote(address, username, password, certificate)
   if (r.code !== 0) throw new ApiError(r.code, r.message)

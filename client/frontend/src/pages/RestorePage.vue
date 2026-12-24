@@ -146,7 +146,7 @@ async function openArchive(path: string, source = '', name = '') {
   }
 }
 
-async function openRepository(path?: string) {
+async function openRepository(path?: string, remote = false) {
   if (loading.value) return
   if (currentJob.value) {
     busyTip()
@@ -156,7 +156,7 @@ async function openRepository(path?: string) {
   try {
     const dir = path ?? await api.pickFolder('选择本地仓库目录')
     if (!dir) return
-    repository.value = await api.openLocalRepository(dir)
+    repository.value = remote ? await api.openRemoteRepository(dir) : await api.openLocalRepository(dir)
     archive.value = null
     versionID.value = versions.value[0]?.id ?? ''
     selection.value = { only: [], files: 0, bytes: 0 }
@@ -169,13 +169,26 @@ async function openRepository(path?: string) {
     records.value = []
     verifyStatus.value = null
     conflict.value = settings.value.restore_conflict
-    step.value = 'password'
+    step.value = versions.value.length ? 'password' : 'version'
     view.value = 'flow'
   } catch (e) {
-    notify('fail', '无法打开本地仓库', e instanceof Error ? e.message : String(e))
+    if (remote && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) {
+      loginAgain(path ?? '', e.message)
+    } else {
+      notify('fail', '无法打开仓库', e instanceof Error ? e.message : String(e))
+    }
   } finally {
     loading.value = false
   }
+}
+
+function loginAgain(path: string, message: string) {
+  password.value = ''
+  repository.value = null
+  records.value = []
+  remoteTarget.value = path
+  view.value = 'remote'
+  notify('warn', '需要登录远端仓库', message)
 }
 
 function openRemote(destination = '') {
@@ -187,7 +200,7 @@ function openRemote(destination = '') {
 
 function openTask(task: Task) {
   const kind = targetKind(task)
-  if (kind === 'remote_repository') openRemote(task.destination)
+  if (kind === 'remote_repository') void openRepository(task.destination, true)
   if (kind === 'local_repository') void openRepository(task.destination)
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
 }
@@ -218,6 +231,8 @@ async function loadRecords(pw: string) {
   } catch (e) {
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
+    } else if (repo && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) {
+      loginAgain(repo.path, e.message)
     } else if (e instanceof ApiError && e.code === ErrCode.WrongPassword) {
       passwordError.value = '口令不对，请重新输入'
       step.value = 'password'
@@ -323,6 +338,7 @@ async function startJob(kind: 'restore' | 'verify', launch: () => Promise<string
     view.value = 'flow'
     verifying.value = false
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) busyTip()
+    else if (repository.value && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) loginAgain(repository.value.path, e.message)
     else {
       const message = e instanceof Error ? e.message : String(e)
       if (kind === 'verify') verifyStatus.value = { text: `校验启动失败：${message}`, failed: true }
@@ -377,6 +393,13 @@ function syncJob() {
   if (!jobId.value) return
   const snapshot = currentJob.value?.id === jobId.value ? currentJob.value : lastJob.value?.id === jobId.value ? lastJob.value : null
   if (!snapshot || snapshot.state === 'running') return
+  if (snapshot.result?.code === ErrCode.RemoteLoginRequired && repository.value) {
+    verifying.value = false
+    starting.value = false
+    jobId.value = ''
+    loginAgain(repository.value.path, snapshot.result.message)
+    return
+  }
   if (snapshot.kind === 'verify') {
     const result = snapshot.result
     const text = snapshot.state === 'done' && result
@@ -531,8 +554,12 @@ onMounted(() => {
         <RemoteTarget v-model="remoteTarget" />
       </div>
       <p v-if="remoteTarget" class="path" :title="remoteTarget">{{ remoteTarget }}</p>
-      <p class="hint">目前可确认远端仓库，版本下载和还原尚未接入。</p>
-      <button type="button" class="btn secondary" @click="view = 'pick'">返回</button>
+      <div class="form-actions">
+        <button type="button" class="btn secondary" :disabled="loading" @click="view = 'pick'">返回</button>
+        <button type="button" class="btn primary" :disabled="!remoteTarget || loading" @click="openRepository(remoteTarget, true)">
+          {{ loading ? '正在读取…' : '打开仓库' }}
+        </button>
+      </div>
     </div>
   </section>
 

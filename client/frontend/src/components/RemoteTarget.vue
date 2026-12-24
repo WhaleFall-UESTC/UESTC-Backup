@@ -2,8 +2,9 @@
 import { ref } from 'vue'
 import * as api from '../api'
 
+const props = defineProps<{ fixed?: string }>()
 const target = defineModel<string>({ required: true })
-const saved = /^(https:\/\/[^/?#@]+)\/repos\/([a-z0-9][a-z0-9_-]{0,63})$/.exec(target.value)
+const saved = /^(https:\/\/[^/?#@]+)\/repos\/([a-z0-9][a-z0-9_-]{0,63})$/.exec(props.fixed ?? target.value)
 const address = ref(saved?.[1] ?? '')
 const username = ref('')
 const password = ref('')
@@ -45,7 +46,10 @@ async function connect() {
       if (file && !pem.trim()) throw new Error('证书文件为空')
       targets.value = await api.loginRemote(address.value.trim(), username.value, password.value, pem)
     }
-    if (!targets.value.includes(target.value)) target.value = ''
+    if (props.fixed) {
+      if (!targets.value.includes(props.fixed)) throw new Error('当前账号无权使用任务指定的仓库，请换一个账号登录')
+      target.value = props.fixed
+    } else if (!targets.value.includes(target.value)) target.value = ''
   } catch (e) {
     requireLogin(e instanceof Error ? e.message : '无法读取远端仓库')
   } finally {
@@ -61,8 +65,8 @@ async function connect() {
       <label for="remote-server">服务地址</label>
       <div class="field">
         <input id="remote-server" v-model="address" type="url" class="input" placeholder="https://backup.example:8443"
-          :readonly="!!targets" :disabled="busy" autocomplete="off" @input="requireLogin()" />
-        <span v-if="!targets && target" class="hint path">已保存的仓库 · {{ saved?.[2] ?? target }}</span>
+          :readonly="!!targets || !!fixed" :disabled="busy" autocomplete="off" @input="requireLogin()" />
+        <span v-if="!targets && (fixed || target)" class="hint path">已保存的仓库 · {{ saved?.[2] ?? fixed ?? target }}</span>
       </div>
     </div>
     <div class="form-row">

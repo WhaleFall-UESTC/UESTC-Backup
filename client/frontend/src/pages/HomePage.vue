@@ -40,20 +40,34 @@ function retryTasks() {
   loadTasks().catch((e) => notify('fail', '任务文件读不出来', e instanceof Error ? e.message : String(e)))
 }
 
-function askBackup(t: Task) {
+async function askBackup(t: Task) {
   if (currentJob.value) {
     busyTip()
     return
   }
-  if (targetKind(t) === 'local_repository' || (targetKind(t) === 'archive' && t.encrypted)) {
+  const remote = targetKind(t) === 'remote_repository'
+  if (targetKind(t) !== 'archive' || t.encrypted) {
+    let loginRequired = false
+    if (remote) {
+      try {
+        loginRequired = !(await api.listRemoteRepositories()).includes(t.destination)
+      } catch (e) {
+        if (!(e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired)) {
+          notify('fail', '无法连接远端仓库', e instanceof Error ? e.message : String(e))
+          return
+        }
+        loginRequired = true
+      }
+    }
     openModal(PasswordDialog, {
       verb: '备份',
       task: t,
+      loginRequired,
       onOk: (pw: string) => {
         closeModal()
         startBackup(t, pw)
       },
-    })
+    }, loginRequired)
   } else {
     startBackup(t, '')
   }
