@@ -82,6 +82,21 @@ jobs:
         # npm run build 里带 vue-tsc --noEmit，类型检查不过这里就挂
         run: npm run build
 
+  archive-path:
+    strategy:
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: client/go.mod
+          cache-dependency-path: client/go.sum
+      - name: Check single-file archive destinations
+        working-directory: client
+        run: go test -count=1 -run '^TestArchivePath' -v .
+
   wails-bindings:
     runs-on: windows-latest
     steps:

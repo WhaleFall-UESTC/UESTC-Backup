@@ -40,6 +40,26 @@ export namespace main {
 	        this.size = source["size"];
 	    }
 	}
+	export class ArchivePathReply {
+	    code: number;
+	    message?: string;
+	    path: string;
+	    dir: string;
+	    file: string;
+
+	    static createFrom(source: any = {}) {
+	        return new ArchivePathReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.path = source["path"];
+	        this.dir = source["dir"];
+	        this.file = source["file"];
+	    }
+	}
 	export class ArchiveRecord {
 	    path: string;
 	    kind: number;

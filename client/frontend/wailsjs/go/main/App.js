@@ -6,6 +6,10 @@ export function AddTask(arg1) {
   return window['go']['main']['App']['AddTask'](arg1);
 }
 
+export function ArchivePath(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchivePath'](arg1, arg2, arg3);
+}
+
 export function BrowseArchive(arg1, arg2) {
   return window['go']['main']['App']['BrowseArchive'](arg1, arg2);
 }
@@ -76,6 +80,10 @@ export function SaveSettings(arg1) {
 
 export function SaveTask(arg1, arg2) {
   return window['go']['main']['App']['SaveTask'](arg1, arg2);
+}
+
+export function SplitArchivePath(arg1) {
+  return window['go']['main']['App']['SplitArchivePath'](arg1);
 }
 
 export function StartBackup(arg1, arg2) {
