@@ -23,6 +23,11 @@ func BrowseRepository(ctx context.Context, local *repository.Local, id repositor
 
 // VerifyRepository 校验指定版本中每个文件的原文长度和 CRC
 func VerifyRepository(ctx context.Context, local *repository.Local, id repository.VersionID, password string, opts VerifyOptions) (Stats, error) {
+	lock, err := local.LockOperation(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	defer func() { _ = lock.Close() }()
 	source, err := openRepositorySource(ctx, local, id, password)
 	if err != nil {
 		return Stats{}, err
@@ -50,15 +55,8 @@ func openRepositorySource(ctx context.Context, local *repository.Local, id repos
 		}
 		return nil, errs.Wrap(err, errs.Corrupted)
 	}
-	plain, err := codec.OpenManifest(version)
+	manifest, err := openRepositoryManifest(codec, version)
 	if err != nil {
-		return nil, err
-	}
-	var manifest repositoryManifest
-	if err := json.Unmarshal(plain, &manifest); err != nil {
-		return nil, errs.Wrap(err, errs.Corrupted)
-	}
-	if err := validateRepositoryManifest(manifest, version.BlockIDs); err != nil {
 		return nil, err
 	}
 	source := &repositorySource{
@@ -74,6 +72,18 @@ func openRepositorySource(ctx context.Context, local *repository.Local, id repos
 	}
 	slices.SortFunc(source.records, func(a, b Record) int { return strings.Compare(a.Path, b.Path) })
 	return source, ctx.Err()
+}
+
+func openRepositoryManifest(codec *repository.Codec, version repository.Version) (repositoryManifest, error) {
+	plain, err := codec.OpenManifest(version)
+	if err != nil {
+		return repositoryManifest{}, err
+	}
+	var manifest repositoryManifest
+	if err := json.Unmarshal(plain, &manifest); err != nil {
+		return repositoryManifest{}, errs.Wrap(err, errs.Corrupted)
+	}
+	return manifest, validateRepositoryManifest(manifest, version.BlockIDs)
 }
 
 func recordStats(records []Record) Stats {
