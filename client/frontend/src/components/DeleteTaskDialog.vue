@@ -50,6 +50,7 @@ async function confirmDelete() {
         <span class="hint path" :title="task.destination">{{ task.destination }}</span>
       </span>
     </label>
+    <p v-if="targetKind(task) === 'local_repository'" class="hint">仓库备份版本会保留。</p>
     <p v-if="removeArchive" class="hint">归档删除后无法恢复。</p>
     <div v-if="error" class="alert tone-fail spaced-top">
       <svg class="ico"><use href="#i-x-circle" /></svg>

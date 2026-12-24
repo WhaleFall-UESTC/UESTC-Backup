@@ -18,6 +18,10 @@ export function CancelJob(arg1) {
   return window['go']['main']['App']['CancelJob'](arg1);
 }
 
+export function DeleteRepositoryVersion(arg1, arg2, arg3) {
+  return window['go']['main']['App']['DeleteRepositoryVersion'](arg1, arg2, arg3);
+}
+
 export function DeleteTask(arg1, arg2) {
   return window['go']['main']['App']['DeleteTask'](arg1, arg2);
 }

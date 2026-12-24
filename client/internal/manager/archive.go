@@ -15,14 +15,19 @@ func BrowseArchive(archive, password string) ([]backup.Record, error) {
 	browseMu.Lock()
 	defer browseMu.Unlock()
 
+	if err := runningJobError(); err != nil {
+		return nil, err
+	}
+	return backup.Browse(archive, password)
+}
+
+func runningJobError() error {
 	jobsMu.Lock()
+	defer jobsMu.Unlock()
 	for _, j := range jobs {
 		if j.state == StateRunning {
-			jobsMu.Unlock()
-			return nil, errs.Newf(errs.JobBusy, "job %s is still running", j.id)
+			return errs.Newf(errs.JobBusy, "job %s is still running", j.id)
 		}
 	}
-	jobsMu.Unlock()
-
-	return backup.Browse(archive, password)
+	return nil
 }

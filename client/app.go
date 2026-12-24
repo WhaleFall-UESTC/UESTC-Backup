@@ -87,6 +87,13 @@ type JobReply struct {
 	JobID string `json:"job_id,omitempty"`
 }
 
+// RepositoryDeleteReply 返回已移除的版本及数据块保留提示
+type RepositoryDeleteReply struct {
+	Reply
+	ID      repository.VersionID `json:"id,omitempty"`
+	Warning string               `json:"warning,omitempty"`
+}
+
 // RepositoryReply 返回本地仓库路径和已提交版本
 type RepositoryReply struct {
 	Reply
@@ -256,6 +263,12 @@ func (a *App) InspectArchive(archive string) ArchiveInfoReply {
 // BrowseArchive 读出归档清单；作业运行时不读，避免 Windows 上占用归档
 func (a *App) BrowseArchive(archive, password string) RecordsReply {
 	return recordsReply(manager.BrowseArchive(archive, password))
+}
+
+// DeleteRepositoryVersion 删除本地仓库中的指定版本
+func (a *App) DeleteRepositoryVersion(path, versionID, password string) RepositoryDeleteReply {
+	result, err := manager.DeleteRepositoryVersion(path, repository.VersionID(versionID), password)
+	return RepositoryDeleteReply{Reply: reply(err), ID: result.ID, Warning: result.Warning}
 }
 
 // BrowseRepository 读出本地仓库指定版本的文件清单

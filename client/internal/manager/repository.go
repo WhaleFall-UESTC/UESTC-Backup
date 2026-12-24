@@ -40,6 +40,23 @@ type RepositoryRestoreOptions struct {
 	Only     []string `json:"only"`
 }
 
+// DeleteRepositoryVersion 删除本地仓库中的指定版本
+func DeleteRepositoryVersion(path string, id repository.VersionID, password string) (backup.RepositoryDeleteResult, error) {
+	if path == "" || password == "" {
+		return backup.RepositoryDeleteResult{}, errs.ErrInvalidArgument
+	}
+	browseMu.Lock()
+	defer browseMu.Unlock()
+	if err := runningJobError(); err != nil {
+		return backup.RepositoryDeleteResult{}, err
+	}
+	local, err := repository.OpenLocal(path)
+	if err != nil {
+		return backup.RepositoryDeleteResult{}, err
+	}
+	return backup.DeleteRepositoryVersion(context.Background(), local, id, password)
+}
+
 // BrowseRepository 读取指定版本的文件清单
 func BrowseRepository(path string, id repository.VersionID, password string) ([]backup.Record, error) {
 	if path == "" || id == "" || password == "" {
