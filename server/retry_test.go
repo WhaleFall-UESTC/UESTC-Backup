@@ -45,7 +45,7 @@ func TestRepositoryRejectsInvalidData(t *testing.T) {
 		s.request(t, "POST", "/versions", []byte(bad), 400)
 	}
 	s.checkJSON(t, "GET", "/versions", "", "[]")
-	s.base = s.URL + "/repos/..%2Ftest"
+	s.base = s.origin + "/repos/..%2Ftest"
 	s.request(t, "PUT", path, []byte("data"), 400)
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -9,20 +10,22 @@ import (
 	"time"
 )
 
+var testSecret = rand.Text()
+
 func loginBody(name string) []byte {
-	return []byte(fmt.Sprintf(`{"username":%q,"password":"test-password-%s"}`, name, name))
+	return []byte(fmt.Sprintf(`{"username":%q,"password":%q}`, name, testSecret+name))
 }
 
 func (s testRepo) register(t *testing.T, name string) testRepo {
 	t.Helper()
-	s.base, s.token = s.URL, ""
+	s.base, s.token = s.origin, ""
 	s.request(t, "POST", "/auth/register", loginBody(name), 201)
 	return s.login(t, name)
 }
 
 func (s testRepo) login(t *testing.T, name string) testRepo {
 	t.Helper()
-	s.base, s.token = s.URL, ""
+	s.base, s.token = s.origin, ""
 	raw := s.request(t, "POST", "/auth/login", loginBody(name), 200)
 	var reply struct {
 		Token string `json:"token"`
@@ -75,7 +78,7 @@ func TestAccountExpiredSession(t *testing.T) {
 	s.store.sessions[s.token] = record
 	s.store.mu.Unlock()
 	checkDenied(t, s, strings.Repeat("a", 64), strings.Repeat("b", 32), 401)
-	s.base = s.URL
+	s.base = s.origin
 	s.request(t, "GET", "/repos", nil, 401)
 	s.login(t, "test").request(t, "GET", "/versions", nil, 200)
 }
@@ -83,7 +86,7 @@ func TestAccountExpiredSession(t *testing.T) {
 func checkDenied(t *testing.T, client testRepo, block, version string, status int) {
 	t.Helper()
 	unknown := client
-	unknown.base = client.URL + "/repos/unknown"
+	unknown.base = client.origin + "/repos/unknown"
 	query := fmt.Sprintf(`{"block_ids":[%q]}`, block)
 	commit := fmt.Sprintf(`{"info":{"id":%q,"created_at":"2026-12-25T00:00:00Z"},"block_ids":[%q],"manifest":"Aw=="}`, strings.Repeat("d", 32), block)
 	for _, req := range []struct{ method, path, body string }{
@@ -107,7 +110,16 @@ func checkDenied(t *testing.T, client testRepo, block, version string, status in
 func TestAccountRepositoryIsolation(t *testing.T) {
 	dir := t.TempDir()
 	api := startServer(t, dir)
-	owners := []testRepo{api.register(t, "alice"), api.register(t, "bob")}
+	checkAccountIsolation(t, api, func() testRepo {
+		api.server.Close()
+		return startServer(t, dir)
+	})
+}
+
+func checkAccountIsolation(t *testing.T, api testRepo, restart func() testRepo) {
+	t.Helper()
+	names := []string{rand.Text(), rand.Text()}
+	owners := []testRepo{api.register(t, names[0]), api.register(t, names[1])}
 	if owners[0].id == owners[1].id {
 		t.Fatal("two users share a repository")
 	}
@@ -139,9 +151,8 @@ func TestAccountRepositoryIsolation(t *testing.T) {
 		}
 	}
 	verify()
-	api.Close()
-	api = startServer(t, dir)
-	for i, name := range []string{"alice", "bob"} {
+	api = restart()
+	for i, name := range names {
 		api.token = owners[i].token
 		api.request(t, "GET", "/repos", nil, 401)
 		user := api.login(t, name)
