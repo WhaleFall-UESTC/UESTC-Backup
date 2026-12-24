@@ -15,6 +15,9 @@ func newRouter(s *Store) *http.ServeMux {
 	mux.HandleFunc("POST /repos/{repo}/blocks/missing", s.inRepo(repository.queryMissing))
 	mux.HandleFunc("PUT /repos/{repo}/blocks/{id}", s.inRepo(repository.putBlock))
 	mux.HandleFunc("GET /repos/{repo}/blocks/{id}", s.inRepo(repository.getBlock))
+	mux.HandleFunc("POST /repos/{repo}/versions", s.inRepo(repository.commitVersion))
+	mux.HandleFunc("GET /repos/{repo}/versions", s.inRepo(repository.listVersions))
+	mux.HandleFunc("GET /repos/{repo}/versions/{id}", s.inRepo(repository.getVersion))
 
 	return mux
 }
