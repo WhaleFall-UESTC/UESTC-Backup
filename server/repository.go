@@ -1,0 +1,202 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+)
+
+var (
+	repoID     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	blockID    = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	errInvalid = errors.New("invalid repository request")
+)
+
+type repository struct {
+	root *os.Root
+	dir  string
+}
+
+func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("repo")
+		if !repoID.MatchString(name) {
+			http.Error(w, "invalid repository ID", http.StatusBadRequest)
+			return
+		}
+		root, err := os.OpenRoot(s.dir)
+		if err == nil {
+			defer func() { _ = root.Close() }()
+			err = serve(repository{root, "repo-" + name}, w, r)
+		}
+		var tooLarge *http.MaxBytesError
+		switch {
+		case err == nil:
+			return
+		case errors.As(err, &tooLarge):
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		case errors.Is(err, errInvalid), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, context.Canceled):
+			http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)
+		case errors.Is(err, fs.ErrNotExist):
+			http.NotFound(w, r)
+		default:
+			http.Error(w, "repository unavailable", http.StatusInternalServerError)
+		}
+	}
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	// 与客户端的单版记录上限一致，读到请求结束才能排除截断的上传
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 160<<20))
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(body, dst) != nil {
+		return errInvalid
+	}
+	return nil
+}
+
+// 临时文件与发布目标同目录，硬链接只允许第一个写完的请求占用最终名称
+func (repo repository) publish(ctx context.Context, path string, src io.Reader) error {
+	dir := filepath.Dir(path)
+	if err := repo.root.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, ".pending-"+rand.Text())
+	f, err := repo.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = repo.root.Remove(tmp) }()
+	n, err := io.Copy(f, src)
+	if err == nil && n == 0 {
+		err = errInvalid
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return repo.root.Link(tmp, path)
+}
+
+func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	if !blockID.MatchString(id) {
+		return errInvalid
+	}
+	// 4 MiB 原始块之外还要容纳编码头和加密开销
+	body := http.MaxBytesReader(w, r.Body, 5<<20)
+	path := filepath.Join(repo.dir, "blocks", id)
+	err := repo.publish(r.Context(), path, body)
+	if errors.Is(err, fs.ErrExist) {
+		err = repo.checkBlock(id)
+	}
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (repo repository) getBlock(w http.ResponseWriter, r *http.Request) error {
+	id := r.PathValue("id")
+	if !blockID.MatchString(id) {
+		return errInvalid
+	}
+	return repo.download(w, filepath.Join(repo.dir, "blocks", id), "application/octet-stream")
+}
+
+func (repo repository) openObject(path string) (*os.File, error) {
+	st, err := repo.root.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || st.Size() == 0 {
+		return nil, errors.New("invalid repository object")
+	}
+	return repo.root.Open(path)
+}
+
+func (repo repository) checkBlock(id string) error {
+	f, err := repo.openObject(filepath.Join(repo.dir, "blocks", id))
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func (repo repository) download(w http.ResponseWriter, path, contentType string) error {
+	f, err := repo.openObject(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("Content-Type", contentType)
+	if _, err := io.Copy(w, f); err != nil {
+		// 已经开始响应，直接中断连接，避免把错误文本拼进密文
+		panic(http.ErrAbortHandler)
+	}
+	return nil
+}
+
+func (repo repository) queryMissing(w http.ResponseWriter, r *http.Request) error {
+	var q struct {
+		BlockIDs []string `json:"block_ids"`
+	}
+	if err := readJSON(w, r, &q); err != nil {
+		return err
+	}
+	if q.BlockIDs == nil {
+		return errInvalid
+	}
+	missing, err := repo.missing(r.Context(), sortedBlocks(q.BlockIDs))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	return json.NewEncoder(w).Encode(map[string][]string{"missing": missing})
+}
+
+func sortedBlocks(ids []string) []string {
+	slices.Sort(ids)
+	return slices.Compact(ids)
+}
+
+func (repo repository) missing(ctx context.Context, ids []string) ([]string, error) {
+	missing := make([]string, 0)
+	for _, id := range ids {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if !blockID.MatchString(id) {
+			return nil, errInvalid
+		}
+		err := repo.checkBlock(id)
+		if errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, id)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	return missing, nil
+}
