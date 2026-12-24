@@ -95,6 +95,36 @@ func publish(ctx context.Context, root *os.Root, path string, src io.Reader) err
 	return root.Link(tmp, path)
 }
 
+func (repo repository) getEncryption(w http.ResponseWriter, _ *http.Request) error {
+	return repo.download(w, filepath.Join(repo.dir, ".encryption"), "application/octet-stream")
+}
+
+// 两台客户端同时初始化时只有一份盐和口令校验值能生效
+func (repo repository) putEncryption(w http.ResponseWriter, r *http.Request) error {
+	// 参数丢失时不能对已有密文重新设口令，否则查缺会复用旧密钥加密的块
+	for _, dir := range []string{"blocks", "versions"} {
+		_, err := repo.root.Stat(filepath.Join(repo.dir, dir))
+		if err == nil {
+			http.Error(w, "repository not empty", http.StatusConflict)
+			return nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	path := filepath.Join(repo.dir, ".encryption")
+	err := publish(r.Context(), repo.root, path, http.MaxBytesReader(w, r.Body, 4096))
+	if errors.Is(err, fs.ErrExist) {
+		http.Error(w, "already initialized", http.StatusConflict)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	if !blockID.MatchString(id) {

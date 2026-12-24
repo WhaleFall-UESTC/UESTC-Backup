@@ -26,6 +26,8 @@ func newRouter(s *Store) *http.ServeMux {
 
 func repositoryRoutes(s *Store) *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/{repo}/encryption", s.inRepo(repository.getEncryption))
+	mux.HandleFunc("PUT /repos/{repo}/encryption", s.inRepo(repository.putEncryption))
 	mux.HandleFunc("POST /repos/{repo}/blocks/missing", s.inRepo(repository.queryMissing))
 	mux.HandleFunc("PUT /repos/{repo}/blocks/{id}", s.inRepo(repository.putBlock))
 	mux.HandleFunc("GET /repos/{repo}/blocks/{id}", s.inRepo(repository.getBlock))

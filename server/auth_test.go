@@ -90,6 +90,8 @@ func checkDenied(t *testing.T, client testRepo, block, version string, status in
 	query := fmt.Sprintf(`{"block_ids":[%q]}`, block)
 	commit := fmt.Sprintf(`{"info":{"id":%q,"created_at":"2026-12-25T00:00:00Z"},"block_ids":[%q],"manifest":"Aw=="}`, strings.Repeat("d", 32), block)
 	for _, req := range []struct{ method, path, body string }{
+		{"GET", "/encryption", ""},
+		{"PUT", "/encryption", "other"},
 		{"GET", "/versions", ""},
 		{"GET", "/versions/" + version, ""},
 		{"POST", "/blocks/missing", query},
