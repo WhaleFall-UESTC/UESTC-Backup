@@ -32,9 +32,44 @@ func startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string)
 	})
 }
 
-// StartRepositoryRestore 从本地仓库启动整版还原
-func StartRepositoryRestore(path string, id repository.VersionID, dst, password string) (string, error) {
-	if path == "" || id == "" || dst == "" || password == "" {
+// RepositoryRestoreOptions 指定仓库还原的目标、冲突策略和选择范围
+type RepositoryRestoreOptions struct {
+	Dst      string   `json:"dst"`
+	Password string   `json:"password"`
+	Conflict int      `json:"conflict"`
+	Only     []string `json:"only"`
+}
+
+// BrowseRepository 读取指定版本的文件清单
+func BrowseRepository(path string, id repository.VersionID, password string) ([]backup.Record, error) {
+	if path == "" || id == "" || password == "" {
+		return nil, errs.ErrInvalidArgument
+	}
+	local, err := repository.OpenLocal(path)
+	if err != nil {
+		return nil, err
+	}
+	return backup.BrowseRepository(context.Background(), local, id, password)
+}
+
+// StartRepositoryVerify 启动指定仓库版本的校验作业
+func StartRepositoryVerify(path string, id repository.VersionID, password string) (string, error) {
+	if path == "" || id == "" || password == "" {
+		return "", errs.ErrInvalidArgument
+	}
+	return start(jobSpec{kind: KindVerify, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+		local, err := repository.OpenLocal(path)
+		if err != nil {
+			return nil, err
+		}
+		stats, err := backup.VerifyRepository(ctx, local, id, password, backup.VerifyOptions{Progress: emit})
+		return &Result{Files: stats.Files, Bytes: stats.Bytes}, err
+	})
+}
+
+// StartRepositoryRestore 启动仓库版本还原作业
+func StartRepositoryRestore(path string, id repository.VersionID, opts RepositoryRestoreOptions) (string, error) {
+	if path == "" || id == "" || opts.Dst == "" || opts.Password == "" || opts.Conflict < int(backup.ConflictFail) || opts.Conflict > int(backup.ConflictRename) {
 		return "", errs.ErrInvalidArgument
 	}
 	return start(jobSpec{kind: KindRestore, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
@@ -42,7 +77,9 @@ func StartRepositoryRestore(path string, id repository.VersionID, dst, password 
 		if err != nil {
 			return nil, err
 		}
-		r, err := backup.RestoreRepository(ctx, local, id, dst, backup.RepositoryRestoreOptions{Password: password, Progress: emit})
-		return &Result{Files: r.Restored, Bytes: r.Bytes, Unsupported: r.Unsupported}, err
+		r, err := backup.RestoreRepository(ctx, local, id, opts.Dst, backup.RepositoryRestoreOptions{
+			Password: opts.Password, Progress: emit, Conflict: backup.Conflict(opts.Conflict), Only: opts.Only,
+		})
+		return &Result{Files: r.Restored, Bytes: r.Bytes, Skipped: r.Skipped, Renamed: r.Renamed, Unsupported: r.Unsupported}, err
 	})
 }

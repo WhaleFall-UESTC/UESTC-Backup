@@ -1,0 +1,138 @@
+package backup
+
+import (
+	"context"
+	"encoding/json"
+	"hash/crc64"
+	"io"
+	"slices"
+	"strings"
+
+	"client/internal/errs"
+	"client/internal/repository"
+)
+
+// BrowseRepository 读出指定版本的文件清单
+func BrowseRepository(ctx context.Context, local *repository.Local, id repository.VersionID, password string) ([]Record, error) {
+	source, err := openRepositorySource(ctx, local, id, password)
+	if err != nil {
+		return nil, err
+	}
+	return source.records, nil
+}
+
+// VerifyRepository 校验指定版本中每个文件的原文长度和 CRC
+func VerifyRepository(ctx context.Context, local *repository.Local, id repository.VersionID, password string, opts VerifyOptions) (Stats, error) {
+	source, err := openRepositorySource(ctx, local, id, password)
+	if err != nil {
+		return Stats{}, err
+	}
+	return source.verify(opts.Progress)
+}
+
+type repositorySource struct {
+	ctx     context.Context
+	local   *repository.Local
+	codec   *repository.Codec
+	records []Record
+	blocks  map[string][]repository.BlockID
+}
+
+func openRepositorySource(ctx context.Context, local *repository.Local, id repository.VersionID, password string) (*repositorySource, error) {
+	codec, err := local.Unlock(ctx, password, false)
+	if err != nil {
+		return nil, err
+	}
+	version, err := local.ReadVersion(ctx, id)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errs.Wrap(err, errs.Corrupted)
+	}
+	plain, err := codec.OpenManifest(version)
+	if err != nil {
+		return nil, err
+	}
+	var manifest repositoryManifest
+	if err := json.Unmarshal(plain, &manifest); err != nil {
+		return nil, errs.Wrap(err, errs.Corrupted)
+	}
+	if err := validateRepositoryManifest(manifest, version.BlockIDs); err != nil {
+		return nil, err
+	}
+	source := &repositorySource{
+		ctx: ctx, local: local, codec: codec,
+		records: make([]Record, 0, len(manifest.Records)),
+		blocks:  make(map[string][]repository.BlockID, len(manifest.Records)),
+	}
+	for _, rec := range manifest.Records {
+		source.records = append(source.records, Record{Entry: rec.Entry, CRC64: rec.CRC64})
+		if rec.Kind == KindFile {
+			source.blocks[rec.Path] = rec.Blocks
+		}
+	}
+	slices.SortFunc(source.records, func(a, b Record) int { return strings.Compare(a.Path, b.Path) })
+	return source, ctx.Err()
+}
+
+func recordStats(records []Record) Stats {
+	var stats Stats
+	for _, rec := range records {
+		if rec.Kind == KindFile {
+			stats.Files++
+			stats.Bytes += rec.Size
+		}
+	}
+	return stats
+}
+
+func (r *repositorySource) verify(report func(Progress)) (Stats, error) {
+	totals := recordStats(r.records)
+	p := Progress{Phase: PhaseVerifying, TotalFiles: totals.Files, TotalBytes: totals.Bytes}
+	for _, rec := range r.records {
+		if rec.Kind != KindFile {
+			continue
+		}
+		if err := r.content(rec, io.Discard); err != nil {
+			return Stats{}, err
+		}
+		p.Path = rec.Path
+		p.DoneFiles++
+		p.DoneBytes += rec.Size
+		if report != nil {
+			report(p)
+		}
+	}
+	return totals, r.ctx.Err()
+}
+
+func (r *repositorySource) content(rec Record, out io.Writer) error {
+	ctx := r.ctx
+	crc := crc64.New(crcTable)
+	remaining := rec.Size
+	for _, id := range r.blocks[rec.Path] {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := readRepositoryBlock(ctx, r.local, r.codec, id)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return errs.Wrap(err, errs.Corrupted).At(rec.Path)
+		}
+		if int64(len(raw)) != min(repositoryBlockSize, remaining) {
+			return errs.ErrCorrupted.At(rec.Path)
+		}
+		_, _ = crc.Write(raw)
+		if _, err := out.Write(raw); err != nil {
+			return err
+		}
+		remaining -= int64(len(raw))
+	}
+	if remaining != 0 || crc.Sum64() != rec.CRC64 {
+		return errs.ErrCorrupted.At(rec.Path)
+	}
+	return ctx.Err()
+}
