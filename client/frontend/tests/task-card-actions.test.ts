@@ -84,7 +84,28 @@ test('远端仓库标识只以文本显示', async () => {
   assert.match(card, /storage:团队\/weekly/)
   assert.doesNotMatch(card, /打开(?:归档所在目录|本地仓库目录)/)
   const actions = await renderToString(createSSRApp(TaskActionsDialog, { task: remote }))
+  assert.match(actions, /打开远端仓库/)
   assert.doesNotMatch(actions, /还原|打开本地仓库|校验备份/)
+})
+
+test('编辑和还原共用远端目标，重开时显示服务地址和仓库 ID', async () => {
+  const RemoteTarget = (await server.ssrLoadModule('/src/components/RemoteTarget.vue')).default
+  const destination = 'https://backup.example:8443/repos/team-1'
+  const form = await renderToString(createSSRApp(RemoteTarget, { modelValue: destination }))
+  assert.match(form, /value="https:\/\/backup.example:8443"/)
+  assert.match(form, /team-1/)
+  assert.match(form, /type="password"/)
+  const RestorePage = (await server.ssrLoadModule('/src/pages/RestorePage.vue')).default
+  const { tasks } = await server.ssrLoadModule('/src/store/tasks.ts')
+  tasks.value = [{ ...task, destination, target_kind: 'remote_repository' }]
+  try {
+    const html = await renderToString(createSSRApp(RestorePage))
+    assert.ok(html.includes(destination))
+    assert.match(html, /href="#i-database".*Weekly Docs/s)
+    assert.match(html, /<button[^>]*restore-source[^>]*>[^]*?#i-database[^]*?从远端仓库还原/)
+  } finally {
+    tasks.value = []
+  }
 })
 
 test('任务还原入口按目标类型区分归档和本地仓库图标', async () => {

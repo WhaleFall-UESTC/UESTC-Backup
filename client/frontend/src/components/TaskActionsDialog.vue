@@ -18,10 +18,10 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
       <div class="action-group">
         <h4>操作</h4>
         <div class="action-grid">
-          <button v-if="targetKind(task) !== 'remote_repository'" type="button" class="action" @click="$emit('restore')">
+          <button type="button" class="action" @click="$emit('restore')">
             <svg class="ico"><use href="#i-restore" /></svg>
             <span class="action-text"><template v-if="targetKind(task) === 'archive'"><strong>还原</strong><span>从这个任务的归档里找回文件。</span></template>
-              <strong v-else>打开本地仓库</strong></span>
+              <strong v-else>{{ targetKind(task) === 'remote_repository' ? '打开远端仓库' : '打开本地仓库' }}</strong></span>
           </button>
           <button type="button" class="action danger" @click="$emit('delete')">
             <svg class="ico"><use href="#i-trash" /></svg>
