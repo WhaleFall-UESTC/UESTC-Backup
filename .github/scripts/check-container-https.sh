@@ -3,6 +3,8 @@
 set -euo pipefail
 [[ ${WSL_DISTRO_NAME:-} == BackupCI ]] || exit 1
 cd server
+# 直接连接 WSL2 网卡，避免两次启动都依赖 Windows 的 localhost 转发
+host=$(hostname -I | awk '{print $1}')
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends docker.io docker-buildx curl openssl ca-certificates
@@ -19,13 +21,13 @@ docker build -t bkserver:test .
 work=$(mktemp -d)
 mkdir -m 700 "$work/data" "$work/certs"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
-    -subj '/CN=uestc-backup' -addext 'subjectAltName=IP:127.0.0.1' \
+    -subj '/CN=uestc-backup' -addext "subjectAltName=IP:$host" \
     -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
     -keyout "$work/certs/server.key" -out "$work/certs/server.crt"
 chown -R 65532:65532 "$work/data" "$work/certs"
-url=https://127.0.0.1:18452
+url="https://$host:18452"
 start_server() {
-    cid=$(docker run -d -p 127.0.0.1:18452:8443 \
+    cid=$(docker run -d -p "$host:18452:8443" \
         -v "$work/data:/data" -v "$work/certs:/certs:ro" bkserver:test)
     curl -fsS --retry 6 --retry-connrefused --max-time 5 --cacert "$work/certs/server.crt" \
         "$url/healthz" || { docker logs "$cid"; exit 1; }
