@@ -156,6 +156,24 @@ export namespace main {
 	        this.message = source["message"];
 	    }
 	}
+	export class RepositoryDeleteReply {
+	    code: number;
+	    message?: string;
+	    id?: string;
+	    warning?: string;
+
+	    static createFrom(source: any = {}) {
+	        return new RepositoryDeleteReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.id = source["id"];
+	        this.warning = source["warning"];
+	    }
+	}
 	export class RepositoryReply {
 	    code: number;
 	    message?: string;

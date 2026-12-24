@@ -22,10 +22,17 @@ type RepositoryRestoreOptions struct {
 }
 
 // RestoreRepository 校验整版后将选中的条目还原到已有目录
+//
+//nolint:funlen // 同一仓库锁覆盖整版校验、恢复和失败回滚
 func RestoreRepository(ctx context.Context, local *repository.Local, id repository.VersionID, dst string, opts RepositoryRestoreOptions) (UnpackResult, error) {
 	if !opts.Conflict.known() {
 		return UnpackResult{}, errs.Newf(errs.InvalidArgument, "unknown conflict policy %d", opts.Conflict)
 	}
+	lock, err := local.LockOperation(ctx)
+	if err != nil {
+		return UnpackResult{}, err
+	}
+	defer func() { _ = lock.Close() }()
 	target, protected, err := repositoryRestoreTarget(local, dst)
 	if err != nil {
 		return UnpackResult{}, err

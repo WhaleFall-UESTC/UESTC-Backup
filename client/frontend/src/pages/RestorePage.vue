@@ -10,6 +10,8 @@ import { currentJob, lastJob } from '../store/jobs'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import { fmtDur, fmtSize, isIndeterminate, phaseLine } from '../format'
+import { openModal } from '../store/modal'
+import DeleteRepositoryVersionDialog from '../components/DeleteRepositoryVersionDialog.vue'
 import ArchiveTree from '../components/ArchiveTree.vue'
 import type { ArchiveSelection } from '../components/ArchiveTree.vue'
 
@@ -167,6 +169,40 @@ async function openRepository(path?: string) {
   } finally {
     loading.value = false
   }
+}
+
+function confirmVersionDeletion() {
+  const repo = repository.value
+  const selected = repo?.versions.find((version) => version.id === versionID.value)
+  if (!repo || !selected || loading.value) return
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
+  const path = repo.path
+  openModal(DeleteRepositoryVersionDialog, {
+    path,
+    id: selected.id,
+    createdAt: selected.created_at,
+    initialPassword: password.value,
+    async onDeleted(warning: string) {
+      versionID.value = ''
+      records.value = []
+      selection.value = { only: [], files: 0, bytes: 0 }
+      verifyStatus.value = null
+      passwordError.value = ''
+      treeError.value = ''
+      step.value = 'archive'
+      try {
+        repository.value = await api.openLocalRepository(path)
+        notify(warning ? 'warn' : 'ok', '版本已删除', warning || undefined)
+      } catch {
+        repository.value = null
+        view.value = 'pick'
+        notify('warn', '版本已删除', [warning, '版本列表刷新失败，请重新打开仓库。'].filter(Boolean).join(' '))
+      }
+    },
+  })
 }
 
 function openTask(task: Task) {
@@ -509,6 +545,9 @@ onMounted(() => {
               </span>
             </label>
           </div>
+          <button type="button" class="btn danger-solid spaced-top" :disabled="loading || !versionID" @click="confirmVersionDeletion">
+            删除所选版本
+          </button>
         </template>
         <h2 v-else class="page-title">归档</h2>
         <div v-if="archive" class="card archive-card">

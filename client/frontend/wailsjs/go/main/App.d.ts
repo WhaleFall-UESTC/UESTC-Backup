@@ -12,6 +12,8 @@ export function BrowseRepository(arg1:string,arg2:string,arg3:string):Promise<ma
 
 export function CancelJob(arg1:string):Promise<main.Reply>;
 
+export function DeleteRepositoryVersion(arg1:string,arg2:string,arg3:string):Promise<main.RepositoryDeleteReply>;
+
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
 export function GetAppInfo():Promise<main.AppInfoReply>;
