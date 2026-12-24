@@ -7,6 +7,7 @@ import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
 import { targetKind, targetLabels, type TargetKind } from '../task-target'
+import RemoteTarget from '../components/RemoteTarget.vue'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -30,7 +31,8 @@ const destDir = ref('')
 const destFile = ref('')
 const kind = ref<TargetKind>('archive')
 const localDir = ref('')
-const remoteID = ref('')
+const remoteTarget = ref('')
+const remotePicker = ref<InstanceType<typeof RemoteTarget>>()
 const targetDir = computed({
   get: () => kind.value === 'local_repository' ? localDir.value : destDir.value,
   set: (value: string) => {
@@ -46,7 +48,7 @@ const archive = ref('')
 const pathError = ref('')
 const checkingPath = ref(false)
 const dest = computed(() => {
-  if (kind.value === 'remote_repository') return remoteID.value
+  if (kind.value === 'remote_repository') return remoteTarget.value
   if (kind.value === 'local_repository') return localDir.value.trim()
   return archive.value
 })
@@ -126,7 +128,7 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'target') {
     if (checkingPath.value || pathError.value) return false
-    if (!dst.trim()) return setError('destDir', kind.value === 'remote_repository' ? '请填写远端仓库标识' : '请选择保存位置')
+    if (!dst.trim()) return setError('destDir', kind.value === 'remote_repository' ? '请登录并选择远端仓库' : '请选择保存位置')
     if (cross && inSource) return setError('destDir', '备份目标在源目录里面，换一个位置')
   }
   return true
@@ -167,6 +169,11 @@ async function save() {
     if (editing.value) await api.saveTask(editing.value.name, t)
     else await api.addTask(t)
   } catch (e) {
+    if (e instanceof api.ApiError && e.code === api.ErrCode.RemoteLoginRequired) {
+      goTo(tabs.findIndex((t) => t.key === 'target'))
+      remotePicker.value?.requireLogin(e.message)
+      return
+    }
     saveError.value = e instanceof Error ? e.message : String(e)
     return
   }
@@ -232,7 +239,7 @@ onMounted(async () => {
     return
   }
   if (kind.value === 'remote_repository') {
-    remoteID.value = t.destination
+    remoteTarget.value = t.destination
     return
   }
   const parts = await api.splitArchivePath(t.destination)
@@ -358,20 +365,17 @@ onMounted(async () => {
         <h2 class="page-title">目标</h2>
         <div class="card">
           <div class="dest-head">
-            <span class="dest-ico"><svg class="ico"><use href="#i-folder" /></svg></span>
+            <span class="dest-ico"><svg class="ico"><use :href="kind === 'remote_repository' ? '#i-database' : '#i-folder'" /></svg></span>
             <div class="path">
               <div class="dest-type">{{ targetLabels[kind] }}</div>
               <div class="dest-path">{{ dest || (checkingPath ? '正在检查路径…' : '还没有选位置') }}</div>
             </div>
           </div>
           <div class="card-body form">
-            <div v-if="kind === 'remote_repository'" class="form-row">
-              <label for="ed-repo">仓库标识</label>
-              <div class="field">
-                <input id="ed-repo" v-model="remoteID" class="input" :class="{ invalid: !!errors.destDir }" @input="checkPath('dir')" />
-                <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
-              </div>
-            </div>
+            <template v-if="kind === 'remote_repository'">
+              <RemoteTarget ref="remotePicker" v-model="remoteTarget" @update:model-value="clearError('destDir')" />
+              <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
+            </template>
             <div v-else class="form-row">
               <label for="ed-dir">文件夹</label>
               <div class="field">

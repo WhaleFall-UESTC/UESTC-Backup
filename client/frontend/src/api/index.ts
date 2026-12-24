@@ -13,6 +13,7 @@ export const ErrCode = {
   WrongPassword: 8,
   PartialBackup: 9,
   JobBusy: 10,
+  RemoteLoginRequired: 11,
 } as const
 
 export type Task = tasks.Task
@@ -103,6 +104,20 @@ export async function openLocalRepository(path: string): Promise<main.Repository
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r
 }
+
+export async function loginRemote(address: string, username: string, password: string, certificate: string) {
+  const r = await app.LoginRemote(address, username, password, certificate)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.targets
+}
+
+export async function listRemoteRepositories() {
+  const r = await app.ListRemoteRepositories()
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.targets
+}
+
+export const forgetRemote = app.ForgetRemote
 
 export async function browseArchive(path: string, password: string): Promise<ArchiveRecord[]> {
   const r = await app.BrowseArchive(path, password)

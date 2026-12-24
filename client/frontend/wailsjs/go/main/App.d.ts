@@ -18,6 +18,8 @@ export function DeleteRepositoryVersion(arg1:string,arg2:string,arg3:string):Pro
 
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
+export function ForgetRemote():Promise<void>;
+
 export function GetAppInfo():Promise<main.AppInfoReply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
@@ -28,7 +30,11 @@ export function InspectArchive(arg1:string):Promise<main.ArchiveInfoReply>;
 
 export function ListHistory():Promise<main.HistoryReply>;
 
+export function ListRemoteRepositories():Promise<main.RemoteReply>;
+
 export function ListTasks():Promise<main.TasksReply>;
+
+export function LoginRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.RemoteReply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
 

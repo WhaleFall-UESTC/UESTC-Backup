@@ -162,6 +162,22 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class RemoteReply {
+	    code: number;
+	    message?: string;
+	    targets: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new RemoteReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.targets = source["targets"];
+	    }
+	}
 	export class Reply {
 	    code: number;
 	    message?: string;

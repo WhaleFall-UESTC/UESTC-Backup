@@ -11,10 +11,11 @@ import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import { fmtDur, fmtSize, fmtTime, isIndeterminate, phaseLine, rel } from '../format'
 import ArchiveTree from '../components/ArchiveTree.vue'
+import RemoteTarget from '../components/RemoteTarget.vue'
 import type { ArchiveSelection } from '../components/ArchiveTree.vue'
 
 type StepKey = 'version' | 'password' | 'files' | 'options'
-type View = 'pick' | 'flow' | 'progress'
+type View = 'pick' | 'remote' | 'flow' | 'progress'
 
 let lastRestoreJobId = ''
 
@@ -42,7 +43,8 @@ const loading = ref(false)
 const records = ref<ArchiveRecord[]>([])
 const selection = ref<ArchiveSelection>({ only: [], files: 0, bytes: 0 })
 const treeError = ref('')
-const restorableTasks = computed(() => tasks.value.filter((task) => targetKind(task) !== 'remote_repository'))
+const remoteTarget = ref('')
+const targetIcons = { archive: '#i-archive', local_repository: '#i-folder', remote_repository: '#i-database' }
 const taskInfo = ref<Record<string, ArchiveInfo | string>>({})
 const where = ref<'original' | 'other'>('original')
 const target = ref('')
@@ -176,8 +178,16 @@ async function openRepository(path?: string) {
   }
 }
 
+function openRemote(destination = '') {
+  if (loading.value) return
+  if (currentJob.value) return busyTip()
+  remoteTarget.value = destination
+  view.value = 'remote'
+}
+
 function openTask(task: Task) {
   const kind = targetKind(task)
+  if (kind === 'remote_repository') openRemote(task.destination)
   if (kind === 'local_repository') void openRepository(task.destination)
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
 }
@@ -451,7 +461,7 @@ onMounted(() => {
     return
   }
   if (requestedTaskID) {
-    const task = restorableTasks.value.find((item) => item.id === requestedTaskID)
+    const task = tasks.value.find((item) => item.id === requestedTaskID)
     if (task) {
       void openTask(task)
       return
@@ -475,9 +485,9 @@ onMounted(() => {
         <div>{{ currentJob.kind === 'restore' ? '有一份归档正在还原。' : '有作业正在运行，等它结束再选择归档。' }}</div>
         <button v-if="currentJob.kind === 'restore'" type="button" class="btn sm ghost" @click="showRunning">查看进度</button>
       </div>
-      <div v-if="restorableTasks.length" class="pick-list">
+      <div v-if="tasks.length" class="pick-list">
         <div
-          v-for="task in restorableTasks"
+          v-for="task in tasks"
           :key="task.name"
           role="link"
           tabindex="0"
@@ -487,16 +497,16 @@ onMounted(() => {
           @keydown.enter="openTask(task)"
           @keydown.space.prevent="openTask(task)"
         >
-          <span class="entry-icon sky"><svg class="ico"><use :href="targetKind(task) === 'local_repository' ? '#i-folder' : '#i-archive'" /></svg></span>
+          <span class="entry-icon sky"><svg class="ico"><use :href="targetIcons[targetKind(task)]" /></svg></span>
           <span class="entry-text">
             <h3>{{ task.name }}<span v-if="task.encrypted" class="tag">已加密</span></h3>
             <p class="path" :title="task.destination">{{ task.destination }}</p>
-            <p class="hint">{{ targetKind(task) === 'archive' ? taskInfoText(task.name) : targetLabels.local_repository }}</p>
+            <p class="hint">{{ targetKind(task) === 'archive' ? taskInfoText(task.name) : targetLabels[targetKind(task)] }}</p>
           </span>
-          <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>开始</span>
+          <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>{{ targetKind(task) === 'remote_repository' ? '打开' : '开始' }}</span>
         </div>
       </div>
-      <div v-if="restorableTasks.length" class="divider">或者直接选择备份位置</div>
+      <div v-if="tasks.length" class="divider">或者直接选择备份位置</div>
       <div class="pick-list">
         <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseFile">
           <span class="entry-icon"><svg class="ico"><use href="#i-archive" /></svg></span>
@@ -506,11 +516,23 @@ onMounted(() => {
           <span class="entry-icon"><svg class="ico"><use href="#i-folder" /></svg></span>
           <span class="entry-text"><strong>从本地仓库还原</strong><span class="hint block">选择仓库目录</span></span>
         </button>
-        <div class="card pick restore-source">
+        <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="openRemote()">
           <span class="entry-icon"><svg class="ico"><use href="#i-database" /></svg></span>
-          <span class="entry-text"><strong>从远端仓库还原</strong><span class="hint block">尚未接入</span></span>
-        </div>
+          <span class="entry-text"><strong>从远端仓库还原</strong><span class="hint block">登录并选择仓库</span></span>
+        </button>
       </div>
+    </div>
+  </section>
+
+  <section v-if="view === 'remote'" class="page">
+    <div class="flow-body">
+      <h2 class="page-title">选择远端仓库</h2>
+      <div class="card card-body">
+        <RemoteTarget v-model="remoteTarget" />
+      </div>
+      <p v-if="remoteTarget" class="path" :title="remoteTarget">{{ remoteTarget }}</p>
+      <p class="hint">目前可确认远端仓库，版本下载和还原尚未接入。</p>
+      <button type="button" class="btn secondary" @click="view = 'pick'">返回</button>
     </div>
   </section>
 

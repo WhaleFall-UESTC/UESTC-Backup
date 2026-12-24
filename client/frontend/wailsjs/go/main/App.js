@@ -30,6 +30,10 @@ export function DeleteTask(arg1, arg2) {
   return window['go']['main']['App']['DeleteTask'](arg1, arg2);
 }
 
+export function ForgetRemote() {
+  return window['go']['main']['App']['ForgetRemote']();
+}
+
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -50,8 +54,16 @@ export function ListHistory() {
   return window['go']['main']['App']['ListHistory']();
 }
 
+export function ListRemoteRepositories() {
+  return window['go']['main']['App']['ListRemoteRepositories']();
+}
+
 export function ListTasks() {
   return window['go']['main']['App']['ListTasks']();
+}
+
+export function LoginRemote(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['LoginRemote'](arg1, arg2, arg3, arg4);
 }
 
 export function OpenFolder(arg1) {
