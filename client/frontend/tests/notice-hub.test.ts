@@ -60,3 +60,14 @@ test('全部关闭后通知弹窗一起收起', async () => {
   assert.equal(store.notices.value.length, 0)
   assert.equal(html.includes('hub-panel'), false)
 })
+
+test('通知自动收起后铃铛清除红点，历史仍可查阅', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  store.notify('ok', '备份完成')
+  assert.match(await renderToString(createSSRApp(NoticeHub)), /hub-badge/)
+
+  t.mock.timers.tick(5000)
+  assert.doesNotMatch(await renderToString(createSSRApp(NoticeHub)), /hub-badge/)
+  store.hubOpen.value = true
+  assert.match(await renderToString(createSSRApp(NoticeHub)), /备份完成/)
+})

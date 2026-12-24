@@ -86,3 +86,17 @@ test('远端仓库标识只以文本显示', async () => {
   const actions = await renderToString(createSSRApp(TaskActionsDialog, { task: remote }))
   assert.doesNotMatch(actions, /还原|打开本地仓库|校验备份/)
 })
+
+test('任务还原入口按目标类型区分归档和本地仓库图标', async () => {
+  const RestorePage = (await server.ssrLoadModule('/src/pages/RestorePage.vue')).default
+  const { tasks } = await server.ssrLoadModule('/src/store/tasks.ts')
+  tasks.value = [task, { ...task, id: '2', name: 'Local Backup', target_kind: 'local_repository' }]
+  try {
+    const html = await renderToString(createSSRApp(RestorePage))
+    const cards = html.split('class="card pick hoverable archive-card"')
+    assert.match(cards[1], /href="#i-archive".*Weekly Docs/s)
+    assert.match(cards[2], /href="#i-folder".*Local Backup/s)
+  } finally {
+    tasks.value = []
+  }
+})

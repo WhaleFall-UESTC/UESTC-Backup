@@ -60,7 +60,6 @@ onMounted(load)
   <section class="page">
     <header class="settings-head">
       <h2>设置</h2>
-      <p>改了就生效，不用另外保存。</p>
     </header>
 
     <div v-if="error" class="alert tone-fail spaced-top">

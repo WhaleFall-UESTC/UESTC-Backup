@@ -64,7 +64,9 @@ watch([kind, source, destDir, destFile], async ([type, src, dir, file], _, onCle
   onCleanup(() => { stale = true })
   checkingPath.value = true
   try {
-    const path = await api.archivePath(src.trim(), dir, file.trim())
+    const name = file.trim()
+    const filename = name && name !== '.' && name !== '..' && !/\.dbkp$/i.test(name) ? name + '.dbkp' : name
+    const path = await api.archivePath(src.trim(), dir, filename)
     if (!stale) archive.value = path
   } catch (e) {
     if (!stale) pathError.value = e instanceof Error ? e.message : String(e)
@@ -275,11 +277,6 @@ onMounted(async () => {
     <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-show="tab.key === 'basic'" class="editor-body">
         <h2 class="page-title">基本设置</h2>
-        <div v-show="kind === 'local_repository' || (kind === 'archive' && encrypted)" class="alert tone-info">
-          <svg class="ico"><use href="#i-lock" /></svg>
-          <div v-if="kind === 'local_repository'">仓库始终加密。首次备份设置口令，以后备份和还原时输入同一口令。</div>
-          <div v-else>归档会加密。口令在每次运行时输入，任务里不保存。</div>
-        </div>
         <div class="form">
           <div class="form-row">
             <label for="ed-name">任务名称<sup>*</sup></label>
@@ -289,10 +286,12 @@ onMounted(async () => {
                 v-model="name"
                 class="input"
                 :class="{ invalid: !!errors.name }"
+                :aria-invalid="!!errors.name"
+                aria-describedby="ed-name-error"
                 placeholder="例如：我的文档"
                 @input="clearError('name')"
               />
-              <span v-show="errors.name" class="field-error">{{ errors.name }}</span>
+              <span v-show="errors.name" id="ed-name-error" class="field-error" role="alert">{{ errors.name }}</span>
             </div>
           </div>
           <div class="form-row">
@@ -303,9 +302,26 @@ onMounted(async () => {
               <label><input v-model="algo" type="radio" value="huffman" />Huffman</label>
             </div>
           </div>
+          <div class="form-row">
+            <label for="ed-type">目标类型</label>
+            <div class="field">
+              <select id="ed-type" v-model="kind" class="select" aria-describedby="ed-encryption" @change="clearErrors">
+                <option v-for="(label, value) in targetLabels" :key="value" :value="value">{{ label }}</option>
+              </select>
+              <span v-if="kind !== 'archive'" id="ed-encryption" class="hint" aria-live="polite">
+                {{ kind === 'local_repository' ? '仓库始终加密。首次备份设置口令，以后使用同一口令。'
+                  : '仓库始终加密。远端备份与还原尚未接入。' }}
+              </span>
+            </div>
+          </div>
           <div v-if="kind === 'archive'" class="form-row">
             <span class="form-label">加密</span>
-            <label class="check-row top"><input v-model="encrypted" type="checkbox" />归档加密</label>
+            <div class="field">
+              <label class="check-row top">
+                <input v-model="encrypted" type="checkbox" aria-describedby="ed-encryption" />归档加密
+              </label>
+              <span id="ed-encryption" class="hint">可选加密。启用后，备份和还原时需要输入口令。</span>
+            </div>
           </div>
         </div>
       </section>
@@ -349,12 +365,6 @@ onMounted(async () => {
             </div>
           </div>
           <div class="card-body form">
-            <div class="form-row">
-              <label for="ed-type">目标类型</label>
-              <select id="ed-type" v-model="kind" class="select" @change="clearErrors">
-                <option v-for="(label, value) in targetLabels" :key="value" :value="value">{{ label }}</option>
-              </select>
-            </div>
             <div v-if="kind === 'remote_repository'" class="form-row">
               <label for="ed-repo">仓库标识</label>
               <div class="field">
