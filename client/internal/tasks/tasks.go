@@ -13,6 +13,7 @@ import (
 
 	"client/internal/backup"
 	"client/internal/errs"
+	"client/internal/repository"
 )
 
 // TargetKind 决定 Destination 是归档路径、仓库目录还是远端标识
@@ -34,6 +35,8 @@ type Task struct {
 	TargetKind  TargetKind `json:"target_kind"`
 	Algorithm   string     `json:"algorithm"`
 	Encrypted   bool       `json:"encrypted"`
+
+	Retention repository.Retention `json:"retention,omitzero"`
 }
 
 // Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
@@ -62,6 +65,9 @@ func Load(path string) ([]Task, error) {
 			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
 		}
 		t.TargetKind = kind
+		if err := t.validateRetention(kind); err != nil {
+			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
+		}
 		if t.ID == "" {
 			return nil, errs.Newf(errs.InvalidArgument, "task %q has no ID", t.Name).At(path)
 		}
@@ -188,11 +194,24 @@ func Validate(t Task) error {
 	if err != nil {
 		return err
 	}
+	if err := t.validateRetention(kind); err != nil {
+		return err
+	}
 	switch kind {
 	case TargetArchive:
 		return backup.CheckDestination(t.Destination, t.Source)
 	case TargetLocal:
 		return validateLocalDestination(t.Source, t.Destination)
+	}
+	return nil
+}
+
+func (t Task) validateRetention(kind TargetKind) error {
+	if err := t.Retention.Validate(); err != nil {
+		return err
+	}
+	if kind == TargetArchive && t.Retention.Value != 0 {
+		return errs.Newf(errs.InvalidArgument, "单文件归档不支持版本保留策略")
 	}
 	return nil
 }
