@@ -24,7 +24,7 @@ export function notify(kind: NoticeKind, title: string, text?: string, skips?: N
   toastTimer = setTimeout(dismissToast, 5000)
 }
 
-// 浮着的那条关掉只是收起来，面板里还在；面板里关掉才算读过
+// 收起悬浮通知时清除红点，面板保留详情
 export function dismissToast() {
   if (toastTimer !== undefined) {
     clearTimeout(toastTimer)

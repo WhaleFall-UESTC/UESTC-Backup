@@ -27,13 +27,13 @@ const toast = computed(() => (hubOpen.value ? undefined : notices.value.find((n)
     <button
       type="button"
       class="hub-btn"
-      :class="{ has: notices.length > 0 }"
+      :class="{ has: noticeToast > 0 }"
       aria-label="通知"
       :aria-expanded="hubOpen"
       @click="hubOpen = !hubOpen"
     >
-      <svg class="ico"><use :href="`#i-${notices.length ? 'bell-ring' : 'bell'}`" /></svg>
-      <span v-if="notices.length" class="hub-badge">{{ notices.length }}</span>
+      <svg class="ico"><use :href="`#i-${noticeToast ? 'bell-ring' : 'bell'}`" /></svg>
+      <span v-if="noticeToast" class="hub-badge" aria-hidden="true">1</span>
     </button>
   </div>
 </template>
