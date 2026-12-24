@@ -208,9 +208,14 @@ func (a *App) StartVerify(archive, password string) JobReply {
 	return startJob(manager.StartVerify(archive, password))
 }
 
-// StartRepositoryRestore 起一个本地仓库整版还原作业
-func (a *App) StartRepositoryRestore(path, versionID, dst, password string) JobReply {
-	return startJob(manager.StartRepositoryRestore(path, repository.VersionID(versionID), dst, password))
+// StartRepositoryRestore 起一个本地仓库还原作业
+func (a *App) StartRepositoryRestore(path, versionID string, opts manager.RepositoryRestoreOptions) JobReply {
+	return startJob(manager.StartRepositoryRestore(path, repository.VersionID(versionID), opts))
+}
+
+// StartRepositoryVerify 起一个本地仓库版本校验作业
+func (a *App) StartRepositoryVerify(path, versionID, password string) JobReply {
+	return startJob(manager.StartRepositoryVerify(path, repository.VersionID(versionID), password))
 }
 
 // StartRestore 起一个还原作业，only 为空时还原整份归档。conflict 取 backup.Conflict 的值：
@@ -250,7 +255,15 @@ func (a *App) InspectArchive(archive string) ArchiveInfoReply {
 
 // BrowseArchive 读出归档清单；作业运行时不读，避免 Windows 上占用归档
 func (a *App) BrowseArchive(archive, password string) RecordsReply {
-	records, err := manager.BrowseArchive(archive, password)
+	return recordsReply(manager.BrowseArchive(archive, password))
+}
+
+// BrowseRepository 读出本地仓库指定版本的文件清单
+func (a *App) BrowseRepository(path, versionID, password string) RecordsReply {
+	return recordsReply(manager.BrowseRepository(path, repository.VersionID(versionID), password))
+}
+
+func recordsReply(records []backup.Record, err error) RecordsReply {
 	if err != nil {
 		return RecordsReply{Reply: reply(err)}
 	}

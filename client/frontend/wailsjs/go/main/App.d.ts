@@ -8,6 +8,8 @@ export function AddTask(arg1:tasks.Task):Promise<main.Reply>;
 
 export function BrowseArchive(arg1:string,arg2:string):Promise<main.RecordsReply>;
 
+export function BrowseRepository(arg1:string,arg2:string,arg3:string):Promise<main.RecordsReply>;
+
 export function CancelJob(arg1:string):Promise<main.Reply>;
 
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
@@ -40,7 +42,9 @@ export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
 
 export function StartBackup(arg1:string,arg2:string):Promise<main.JobReply>;
 
-export function StartRepositoryRestore(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.JobReply>;
+export function StartRepositoryRestore(arg1:string,arg2:string,arg3:manager.RepositoryRestoreOptions):Promise<main.JobReply>;
+
+export function StartRepositoryVerify(arg1:string,arg2:string,arg3:string):Promise<main.JobReply>;
 
 export function StartRestore(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<main.JobReply>;
 

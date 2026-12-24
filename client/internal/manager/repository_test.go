@@ -176,7 +176,7 @@ func TestLocalRepositoryBackupJob(t *testing.T) {
 		t.Fatalf("ListVersions = %v, %v", list, err)
 	}
 	useTempConfig(t)
-	id, err = StartRepositoryRestore(task.Destination, list[0].ID, t.TempDir(), "password")
+	id, err = StartRepositoryRestore(task.Destination, list[0].ID, RepositoryRestoreOptions{Dst: t.TempDir(), Password: "password"})
 	if err != nil {
 		t.Fatal(err)
 	}

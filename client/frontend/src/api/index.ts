@@ -16,6 +16,7 @@ export const ErrCode = {
 } as const
 
 export type Task = tasks.Task
+export type RepositoryRestoreOptions = manager.RepositoryRestoreOptions
 export type Snapshot = manager.Snapshot
 export type JobResult = manager.Result
 export type SkipInfo = manager.SkipInfo
@@ -115,8 +116,20 @@ export async function startBackup(name: string, password: string): Promise<strin
   return r.job_id ?? ''
 }
 
-export async function startRepositoryRestore(path: string, version: string, dst: string, password: string): Promise<string> {
-  const r = await app.StartRepositoryRestore(path, version, dst, password)
+export async function browseRepository(path: string, version: string, password: string): Promise<ArchiveRecord[]> {
+  const r = await app.BrowseRepository(path, version, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.records ?? []
+}
+
+export async function startRepositoryVerify(path: string, version: string, password: string): Promise<string> {
+  const r = await app.StartRepositoryVerify(path, version, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
+export async function startRepositoryRestore(path: string, version: string, opts: RepositoryRestoreOptions): Promise<string> {
+  const r = await app.StartRepositoryRestore(path, version, opts)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.job_id ?? ''
 }

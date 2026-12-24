@@ -269,6 +269,24 @@ export namespace main {
 
 export namespace manager {
 
+	export class RepositoryRestoreOptions {
+	    dst: string;
+	    password: string;
+	    conflict: number;
+	    only: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new RepositoryRestoreOptions(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.dst = source["dst"];
+	        this.password = source["password"];
+	        this.conflict = source["conflict"];
+	        this.only = source["only"];
+	    }
+	}
 	export class SkipInfo {
 	    path: string;
 	    reason: string;

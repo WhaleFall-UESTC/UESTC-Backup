@@ -10,6 +10,10 @@ export function BrowseArchive(arg1, arg2) {
   return window['go']['main']['App']['BrowseArchive'](arg1, arg2);
 }
 
+export function BrowseRepository(arg1, arg2, arg3) {
+  return window['go']['main']['App']['BrowseRepository'](arg1, arg2, arg3);
+}
+
 export function CancelJob(arg1) {
   return window['go']['main']['App']['CancelJob'](arg1);
 }
@@ -74,8 +78,12 @@ export function StartBackup(arg1, arg2) {
   return window['go']['main']['App']['StartBackup'](arg1, arg2);
 }
 
-export function StartRepositoryRestore(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['StartRepositoryRestore'](arg1, arg2, arg3, arg4);
+export function StartRepositoryRestore(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartRepositoryRestore'](arg1, arg2, arg3);
+}
+
+export function StartRepositoryVerify(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StartRepositoryVerify'](arg1, arg2, arg3);
 }
 
 export function StartRestore(arg1, arg2, arg3, arg4, arg5) {

@@ -14,7 +14,7 @@ import ArchiveTree from '../components/ArchiveTree.vue'
 import type { ArchiveSelection } from '../components/ArchiveTree.vue'
 
 type StepKey = 'archive' | 'password' | 'files' | 'options'
-type View = 'pick' | 'repository' | 'flow' | 'progress'
+type View = 'pick' | 'flow' | 'progress'
 
 let lastRestoreJobId = ''
 
@@ -30,6 +30,8 @@ const step = ref<StepKey>('archive')
 const archive = ref<SelectedArchive | null>(null)
 const repository = ref<Awaited<ReturnType<typeof api.openLocalRepository>> | null>(null)
 const versionID = ref('')
+const verifyStatus = ref<{ text: string; failed: boolean } | null>(null)
+const verifying = ref(false)
 const restoreName = computed(() => versionID.value && repository.value ? baseName(repository.value.path) : archive.value?.name)
 const password = ref('')
 const passwordError = ref('')
@@ -82,8 +84,8 @@ const unsupported = computed(() => result.value?.unsupported ?? [])
 const busyLabel = computed(() => (loading.value ? '正在处理…' : nextLabel.value))
 
 const steps = computed(() => {
-  const list: { key: StepKey; label: string }[] = [{ key: 'archive', label: '归档' }]
-  if (archive.value?.info.encrypted) list.push({ key: 'password', label: '口令' })
+  const list: { key: StepKey; label: string }[] = [{ key: 'archive', label: repository.value ? '版本' : '归档' }]
+  if (repository.value || archive.value?.info.encrypted) list.push({ key: 'password', label: '口令' })
   list.push({ key: 'files', label: '选文件' }, { key: 'options', label: '选项' })
   return list
 })
@@ -139,6 +141,10 @@ async function openArchive(path: string, source = '', name = '') {
 
 async function openRepository(path?: string) {
   if (loading.value) return
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
   loading.value = true
   try {
     const dir = path ?? await api.pickFolder('选择本地仓库目录')
@@ -150,7 +156,12 @@ async function openRepository(path?: string) {
     targetError.value = ''
     password.value = ''
     where.value = 'other'
-    view.value = 'repository'
+    passwordError.value = ''
+    records.value = []
+    verifyStatus.value = null
+    conflict.value = settings.value.restore_conflict
+    step.value = 'archive'
+    view.value = 'flow'
   } catch (e) {
     notify('fail', '无法打开本地仓库', e instanceof Error ? e.message : String(e))
   } finally {
@@ -175,13 +186,20 @@ async function chooseFile() {
 }
 
 async function loadRecords(pw: string) {
-  if (!archive.value) return
+  const repo = repository.value
+  const current = archive.value
+  if (!repo && !current) return
   loading.value = true
+  verifyStatus.value = null
+  passwordError.value = ''
   try {
-    records.value = await api.browseArchive(archive.value.path, pw)
+    records.value = repo
+      ? await api.browseRepository(repo.path, versionID.value, pw)
+      : await api.browseArchive(current!.path, pw)
     password.value = pw
     step.value = 'files'
   } catch (e) {
+    if (repo) step.value = 'password'
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
     } else if (e instanceof ApiError && e.code === ErrCode.WrongPassword) {
@@ -194,15 +212,21 @@ async function loadRecords(pw: string) {
   }
 }
 
+async function changeVersion(event: Event) {
+  versionID.value = (event.target as HTMLSelectElement).value
+  records.value = []
+  await loadRecords(password.value)
+}
+
 function onSelection(value: ArchiveSelection) {
   selection.value = value
   treeError.value = ''
 }
 
 async function next() {
-  if (!archive.value || loading.value) return
+  if ((!archive.value && !repository.value) || loading.value) return
   if (step.value === 'archive') {
-    if (archive.value.info.encrypted) step.value = 'password'
+    if (repository.value || archive.value?.info.encrypted) step.value = 'password'
     else await loadRecords('')
     return
   }
@@ -245,25 +269,41 @@ async function startRestore() {
     targetError.value = where.value === 'original' ? '这份归档没有记录原位置，请另选目录' : '请选择目标目录'
     return
   }
+  await startJob('restore', () => repo
+    ? api.startRepositoryRestore(repo.path, versionID.value, { dst, password: password.value, conflict: conflict.value, only: selection.value.only })
+    : api.startRestore(current!.path, dst, password.value, conflict.value, selection.value.only))
+}
+
+async function verifyVersion() {
+  const repo = repository.value
+  if (!repo || loading.value) return
+  if (currentJob.value) {
+    busyTip()
+    return
+  }
+  verifyStatus.value = null
+  await startJob('verify', () => api.startRepositoryVerify(repo.path, versionID.value, password.value))
+}
+
+async function startJob(kind: 'restore' | 'verify', launch: () => Promise<string>) {
   loading.value = true
   starting.value = true
+  verifying.value = kind === 'verify'
   jobId.value = ''
   resultSnapshot.value = null
   logLines.value = []
   view.value = 'progress'
   try {
-    const id = repo
-      ? await api.startRepositoryRestore(repo.path, versionID.value, dst, password.value)
-      : await api.startRestore(current!.path, dst, password.value, conflict.value, selection.value.only)
-    if (repo) password.value = ''
+    const id = await launch()
     jobId.value = id
-    lastRestoreJobId = id
+    if (kind === 'restore') lastRestoreJobId = id
     syncJob()
   } catch (e) {
     starting.value = false
-    view.value = repo ? 'repository' : 'flow'
+    view.value = 'flow'
+    verifying.value = false
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) busyTip()
-    else notify('fail', '还原启动失败', e instanceof Error ? e.message : String(e))
+    else notify('fail', kind === 'verify' ? '校验启动失败' : '还原启动失败', e instanceof Error ? e.message : String(e))
   } finally {
     loading.value = false
   }
@@ -278,7 +318,7 @@ function again() {
   resultSnapshot.value = null
   jobId.value = ''
   logLines.value = []
-  view.value = versionID.value ? 'repository' : 'flow'
+  view.value = archive.value || repository.value ? 'flow' : 'pick'
   step.value = 'options'
 }
 
@@ -290,7 +330,7 @@ function retryPassword() {
   selection.value = { only: [], files: 0, bytes: 0 }
   password.value = ''
   passwordError.value = ''
-  view.value = versionID.value ? 'repository' : 'flow'
+  view.value = archive.value || repository.value ? 'flow' : 'pick'
   step.value = 'password'
 }
 
@@ -311,7 +351,21 @@ function showRunning() {
 function syncJob() {
   if (!jobId.value) return
   const snapshot = currentJob.value?.id === jobId.value ? currentJob.value : lastJob.value?.id === jobId.value ? lastJob.value : null
-  if (snapshot && snapshot.state !== 'running') resultSnapshot.value = snapshot
+  if (!snapshot || snapshot.state === 'running') return
+  if (snapshot.kind === 'verify') {
+    const result = snapshot.result
+    const text = snapshot.state === 'done' && result
+      ? `校验通过，${result.files} 个文件，${fmtSize(result.bytes)}`
+      : snapshot.state === 'cancelled' ? '已取消校验' : `校验失败：${result?.message || '无法校验此版本'}`
+    verifyStatus.value = { text, failed: snapshot.state === 'failed' }
+    verifying.value = false
+    starting.value = false
+    jobId.value = ''
+    step.value = 'files'
+    view.value = 'flow'
+    return
+  }
+  resultSnapshot.value = snapshot
 }
 
 function appendLog() {
@@ -324,6 +378,7 @@ function appendLog() {
 }
 
 function prev() {
+  if (loading.value) return
   if (step.value === 'archive') {
     view.value = 'pick'
     return
@@ -333,6 +388,7 @@ function prev() {
 }
 
 function goStep(key: StepKey) {
+  if (loading.value) return
   const i = steps.value.findIndex((s) => s.key === key)
   if (i >= 0 && i <= stepIndex.value) step.value = key
 }
@@ -426,38 +482,7 @@ onMounted(() => {
     </div>
   </section>
 
-  <section v-else-if="view === 'repository' && repository" class="page">
-    <div class="narrow-center">
-      <h2 class="pick-title">本地仓库</h2>
-      <p class="path" :title="repository.path">{{ repository.path }}</p>
-      <p v-if="!repository.versions.length" class="hint">暂无备份版本</p>
-      <ul v-else class="pick-list">
-        <li v-for="version in repository.versions" :key="version.id" class="card panel">
-          <time :datetime="version.created_at">{{ new Date(version.created_at).toLocaleString() }}</time>
-          <p class="path">{{ version.id }}</p>
-          <button v-if="versionID !== version.id" type="button" class="btn secondary" @click="versionID = version.id; password = ''; targetError = ''">整版还原</button>
-          <form v-else class="form" @submit.prevent="startRestore">
-            <div class="field">
-              <label for="repo-dst">空目标目录</label>
-              <div class="input-group">
-                <input id="repo-dst" v-model="target" class="input" required @input="targetError = ''" />
-                <button type="button" class="btn secondary" @click="chooseTarget">浏览…</button>
-              </div>
-              <span v-if="targetError" class="field-error">{{ targetError }}</span>
-            </div>
-            <div class="field">
-              <label for="repo-password">仓库口令</label>
-              <input id="repo-password" v-model="password" class="input" type="password" autocomplete="off" required />
-            </div>
-            <button type="submit" class="btn primary" :disabled="loading">开始还原</button>
-          </form>
-        </li>
-      </ul>
-      <button type="button" class="btn secondary" @click="view = 'pick'">返回</button>
-    </div>
-  </section>
-
-  <section v-else-if="view === 'flow'" class="page">
+  <section v-if="archive || repository" v-show="view === 'flow'" class="page">
     <header class="flow-header">
       <ol class="stepper">
         <li v-for="(s, i) in steps" :key="s.key" :class="{ done: i < stepIndex, current: i === stepIndex }">
@@ -471,8 +496,22 @@ onMounted(() => {
 
     <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-show="step === 'archive'" class="flow-body">
-        <h2 class="page-title">归档</h2>
-        <div class="card archive-card">
+        <template v-if="repository">
+          <h2 class="page-title">选择仓库版本</h2>
+          <p class="path" :title="repository.path">{{ repository.path }}</p>
+          <p v-if="!repository.versions.length" class="hint">暂无备份版本</p>
+          <div v-else class="choice-stack">
+            <label v-for="version in repository.versions" :key="version.id" class="opt">
+              <input v-model="versionID" type="radio" name="repository-version" :value="version.id" />
+              <span class="opt-text">
+                <strong><time :datetime="version.created_at">{{ new Date(version.created_at).toLocaleString() }}</time></strong>
+                <span :title="version.id">{{ version.id.slice(0, 12) }}</span>
+              </span>
+            </label>
+          </div>
+        </template>
+        <h2 v-else class="page-title">归档</h2>
+        <div v-if="archive" class="card archive-card">
           <div class="archive-head"><svg class="ico"><use href="#i-archive" /></svg><strong>{{ archive?.name }}</strong><span class="tag">{{ archive?.info.encrypted ? '已加密' : '未加密' }}</span></div>
           <p class="path" :title="archive?.path">{{ archive?.path }}</p>
           <p class="hint">归档大小 {{ archive ? fmtSize(archive.info.size) : '' }}</p>
@@ -481,12 +520,12 @@ onMounted(() => {
 
       <section v-show="step === 'password'" class="flow-body">
         <h2 class="page-title">口令</h2>
-        <div class="alert tone-info"><svg class="ico"><use href="#i-lock" /></svg><div>这份归档是加密的，要口令才能读取。</div></div>
+        <div class="alert tone-info"><svg class="ico"><use href="#i-lock" /></svg><div>{{ repository ? '输入仓库口令以读取这个版本。' : '这份归档是加密的，要口令才能读取。' }}</div></div>
         <div class="form">
           <div class="form-row">
             <label for="rw-pw">口令</label>
             <div class="field">
-              <input id="rw-pw" v-model="password" class="input" :class="{ invalid: !!passwordError }" type="password" autocomplete="off" @input="passwordError = ''" />
+              <input id="rw-pw" v-model="password" class="input" :class="{ invalid: !!passwordError }" type="password" autocomplete="off" @input="passwordError = ''; verifyStatus = null" />
               <span class="hint">口令只在这次还原里用，不保存。</span>
               <span v-if="passwordError" class="field-error">{{ passwordError }}</span>
             </div>
@@ -496,11 +535,19 @@ onMounted(() => {
 
       <section v-show="step === 'files'" class="flow-body wide">
         <h2 class="page-title">选文件</h2>
-        <div class="form">
+        <div v-if="repository" class="form">
           <div class="form-row">
             <label for="rw-version">版本</label>
-            <div class="field"><select id="rw-version" class="select" aria-label="版本"><option>0：当前归档</option></select></div>
+            <div class="field">
+              <select id="rw-version" class="select" :value="versionID" :disabled="loading" @change="changeVersion">
+                <option v-for="version in repository.versions" :key="version.id" :value="version.id">
+                  {{ new Date(version.created_at).toLocaleString() }} · {{ version.id.slice(0, 12) }}
+                </option>
+              </select>
+            </div>
           </div>
+          <button type="button" class="btn secondary" :disabled="loading" @click="verifyVersion">校验此版本</button>
+          <p v-if="verifyStatus" role="status" :class="verifyStatus.failed ? 'error-text' : 'hint'">{{ verifyStatus.text }}</p>
         </div>
         <ArchiveTree :records="records" @change="onSelection" />
         <span v-if="treeError" class="field-error spaced">{{ treeError }}</span>
@@ -511,7 +558,7 @@ onMounted(() => {
         <div class="card panel">
           <div class="panel-title">还原到哪里？</div>
           <div class="choice-stack">
-            <label class="opt"><input v-model="where" type="radio" value="original" :disabled="!archive?.source" /><span class="opt-text"><strong>原位置</strong><span>{{ archive?.source || '这份归档没有记录原位置' }}</span></span></label>
+            <label class="opt"><input v-model="where" type="radio" value="original" :disabled="!archive?.source" /><span class="opt-text"><strong>原位置</strong><span>{{ archive?.source || (repository ? '仓库版本没有原位置' : '这份归档没有记录原位置') }}</span></span></label>
             <label class="opt"><input v-model="where" type="radio" value="other" /><span class="opt-text"><strong>另选目录</strong><span>还原到别的文件夹，原目录不动。</span></span></label>
           </div>
           <div v-if="where === 'other'" class="field">
@@ -533,25 +580,25 @@ onMounted(() => {
 
     <div class="flow-foot" :class="{ wide: step === 'files' }">
       <button type="button" class="btn secondary" @click="prev"><svg class="ico sm"><use href="#i-arrow-left" /></svg>{{ step === 'archive' ? '返回' : '上一步' }}</button>
-      <button type="button" class="btn primary" :disabled="loading" @click="next">{{ busyLabel }}<svg class="ico sm"><use href="#i-arrow-right" /></svg></button>
+      <button type="button" class="btn primary" :disabled="loading || (step === 'archive' && !!repository && !versionID)" @click="next">{{ busyLabel }}<svg class="ico sm"><use href="#i-arrow-right" /></svg></button>
     </div>
   </section>
 
-  <section v-else-if="view === 'progress'" class="page">
+  <section v-if="view === 'progress'" class="page">
     <div class="stack">
       <div class="card panel">
         <template v-if="running">
           <div class="result-head">
             <span class="result-badge run"><span class="spinner"></span></span>
-            <div><p class="result-title">正在还原「{{ restoreName }}」</p><p class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
+            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
           </div>
           <div class="result-stats">
-            <p><span class="label">当前步骤</span><span class="value">{{ starting ? '正在准备还原…' : displayJob?.total_files ? phaseLine(displayJob) : '正在校验归档…' }}</span></p>
+            <p><span class="label">当前步骤</span><span class="value">{{ starting ? (verifying ? '正在准备校验…' : '正在准备还原…') : displayJob?.phase ? phaseLine(displayJob) : '正在校验备份…' }}</span></p>
             <div class="bar" :class="{ indeterminate: progressIndeterminate }"><div class="bar-fill" :style="{ width: progressPct + '%' }"></div></div>
             <p><span class="label">已处理文件</span><span class="value">{{ displayJob ? `${displayJob.done_files} / ${displayJob.total_files}` : '—' }}</span></p>
             <p><span class="label">已处理大小</span><span class="value">{{ displayJob ? `${fmtSize(displayJob.done_bytes)} / ${fmtSize(displayJob.total_bytes)}` : '—' }}</span></p>
           </div>
-          <div v-if="jobId" class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancelRestore"><svg class="ico sm"><use href="#i-stop" /></svg>取消还原</button></div>
+          <div v-if="jobId" class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancelRestore"><svg class="ico sm"><use href="#i-stop" /></svg>{{ verifying ? '取消校验' : '取消还原' }}</button></div>
         </template>
         <template v-else-if="displayJob">
           <div class="result-head">
@@ -582,7 +629,7 @@ onMounted(() => {
       </div>
       <div class="card panel">
         <div class="panel-title">日志</div>
-        <div class="live-log">{{ logLines.join('\n') || (starting ? '正在启动还原…' : '等待作业…') }}</div>
+        <div class="live-log">{{ logLines.join('\n') || (starting ? (verifying ? '正在启动校验…' : '正在启动还原…') : '等待作业…') }}</div>
       </div>
     </div>
   </section>
