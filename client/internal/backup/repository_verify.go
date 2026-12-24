@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"hash/crc64"
 	"io"
 	"slices"
@@ -13,8 +14,8 @@ import (
 )
 
 // BrowseRepository 读出指定版本的文件清单
-func BrowseRepository(ctx context.Context, local *repository.Local, id repository.VersionID, password string) ([]Record, error) {
-	source, err := openRepositorySource(ctx, local, id, password)
+func BrowseRepository(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, password string) ([]Record, error) {
+	source, err := openRepositorySource(ctx, store, id, password)
 	if err != nil {
 		return nil, err
 	}
@@ -22,13 +23,13 @@ func BrowseRepository(ctx context.Context, local *repository.Local, id repositor
 }
 
 // VerifyRepository 校验指定版本中每个文件的原文长度和 CRC
-func VerifyRepository(ctx context.Context, local *repository.Local, id repository.VersionID, password string, opts VerifyOptions) (Stats, error) {
-	lock, err := local.LockOperation(ctx)
+func VerifyRepository(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, password string, opts VerifyOptions) (Stats, error) {
+	release, err := lockRepository(ctx, store)
 	if err != nil {
 		return Stats{}, err
 	}
-	defer func() { _ = lock.Close() }()
-	source, err := openRepositorySource(ctx, local, id, password)
+	defer release()
+	source, err := openRepositorySource(ctx, store, id, password)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -37,30 +38,30 @@ func VerifyRepository(ctx context.Context, local *repository.Local, id repositor
 
 type repositorySource struct {
 	ctx     context.Context
-	local   *repository.Local
+	store   repository.Store
 	codec   *repository.Codec
 	records []Record
 	blocks  map[string][]repository.BlockID
 }
 
-func openRepositorySource(ctx context.Context, local *repository.Local, id repository.VersionID, password string) (*repositorySource, error) {
-	codec, err := local.Unlock(ctx, password, false)
+func openRepositorySource(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, password string) (*repositorySource, error) {
+	codec, err := store.Unlock(ctx, password, false)
 	if err != nil {
 		return nil, err
 	}
-	version, err := local.ReadVersion(ctx, id)
+	version, err := store.ReadVersion(ctx, id)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, errs.Wrap(err, errs.Corrupted)
+		return nil, repositoryReadError(err, "")
 	}
 	manifest, err := openRepositoryManifest(codec, version)
 	if err != nil {
 		return nil, err
 	}
 	source := &repositorySource{
-		ctx: ctx, local: local, codec: codec,
+		ctx: ctx, store: store, codec: codec,
 		records: make([]Record, 0, len(manifest.Records)),
 		blocks:  make(map[string][]repository.BlockID, len(manifest.Records)),
 	}
@@ -72,6 +73,14 @@ func openRepositorySource(ctx context.Context, local *repository.Local, id repos
 	}
 	slices.SortFunc(source.records, func(a, b Record) int { return strings.Compare(a.Path, b.Path) })
 	return source, ctx.Err()
+}
+
+func repositoryReadError(err error, path string) error {
+	var typed *errs.Error
+	if errors.As(err, &typed) && (typed.Code == errs.RemoteLoginRequired || typed.Code == errs.IO) {
+		return err
+	}
+	return errs.Wrap(err, errs.Corrupted).At(path)
 }
 
 func openRepositoryManifest(codec *repository.Codec, version repository.Version) (repositoryManifest, error) {
@@ -125,12 +134,12 @@ func (r *repositorySource) content(rec Record, out io.Writer) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		raw, err := readRepositoryBlock(ctx, r.local, r.codec, id)
+		raw, err := readRepositoryBlock(ctx, r.store, r.codec, id)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return errs.Wrap(err, errs.Corrupted).At(rec.Path)
+			return repositoryReadError(err, rec.Path)
 		}
 		if int64(len(raw)) != min(repositoryBlockSize, remaining) {
 			return errs.ErrCorrupted.At(rec.Path)
