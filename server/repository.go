@@ -28,10 +28,6 @@ type repository struct {
 func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("repo")
-		if !repoID.MatchString(name) {
-			http.Error(w, "invalid repository ID", http.StatusBadRequest)
-			return
-		}
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
@@ -53,9 +49,11 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 	}
 }
 
-func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
-	// 与客户端的单版记录上限一致，读到请求结束才能排除截断的上传
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 160<<20))
+const maxRepoJSON = 160 << 20
+
+func readJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) error {
+	// 读到请求结束才能排除截断的上传
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		return err
 	}
@@ -161,7 +159,7 @@ func (repo repository) queryMissing(w http.ResponseWriter, r *http.Request) erro
 	var q struct {
 		BlockIDs []string `json:"block_ids"`
 	}
-	if err := readJSON(w, r, &q); err != nil {
+	if err := readJSON(w, r, &q, maxRepoJSON); err != nil {
 		return err
 	}
 	if q.BlockIDs == nil {

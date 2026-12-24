@@ -28,7 +28,7 @@ type version struct {
 
 func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) error {
 	var v version
-	if err := readJSON(w, r, &v); err != nil {
+	if err := readJSON(w, r, &v, maxRepoJSON); err != nil {
 		return err
 	}
 	if !versionID.MatchString(v.Info.ID) || v.Info.CreatedAt.IsZero() || len(v.Manifest) == 0 || v.BlockIDs == nil {

@@ -53,7 +53,7 @@ func TestRepositoryUnusableBlock(t *testing.T) {
 	dir := t.TempDir()
 	s := startRepo(t, dir)
 	id := strings.Repeat("e", 64)
-	if err := os.MkdirAll(filepath.Join(dir, "repo-test", "blocks", id), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "repo-"+s.id, "blocks", id), 0700); err != nil {
 		t.Fatal(err)
 	}
 	version := fmt.Sprintf(`{"info":{"id":%q,"created_at":"2026-12-25T00:00:00Z"},"block_ids":[%q],"manifest":"AAE="}`, id[:32], id)
