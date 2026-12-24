@@ -22,6 +22,7 @@ import (
 type App struct {
 	ctx      context.Context
 	unsubJob func()
+	remote   manager.RemoteSession
 }
 
 // NewApp creates a new App application struct
@@ -192,11 +193,17 @@ func (a *App) GetAppInfo() AppInfoReply {
 
 // AddTask 新增一条任务，名字重复或校验不过时报错
 func (a *App) AddTask(task tasks.Task) Reply {
+	if err := a.checkRemoteTarget(task); err != nil {
+		return reply(err)
+	}
 	return reply(manager.AddTask(task))
 }
 
 // SaveTask 把名为 name 的任务换成 task，换名字、换路径都会重新校验
 func (a *App) SaveTask(name string, task tasks.Task) Reply {
+	if err := a.checkRemoteTarget(task); err != nil {
+		return reply(err)
+	}
 	return reply(manager.SaveTask(name, task))
 }
 
