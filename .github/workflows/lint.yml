@@ -43,6 +43,12 @@ jobs:
           CGO_ENABLED: "0"
         run: go test ./... -count=1
 
+      - name: Check server and run repository integration tests
+        working-directory: server
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
       - name: Run golangci-lint
         # 建议级：结论照常贴在 PR 上，但不阻断合并；基础质量由上面的 gofmt/vet/test 保证
         continue-on-error: true
