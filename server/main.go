@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/tls"
+	"flag"
 	"log"
 	"net/http"
 	"time"
@@ -34,18 +36,25 @@ func repositoryRoutes(s *Store) *http.ServeMux {
 	return mux
 }
 
-func main() {
-	store, err := NewStore("./data")
-	if err != nil {
-		log.Fatal(err)
-	}
-	// 启用 TLS 前只接受本机测试请求
-	const addr = "127.0.0.1:8080"
-	log.Println("Starting server on", addr)
-	srv := http.Server{
-		Addr: addr, Handler: newRouter(store),
+func newHTTPSServer(store *Store, addr string) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           newRouter(store),
+		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 	}
-	log.Fatal(srv.ListenAndServe())
+}
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:8443", "HTTPS 监听地址")
+	data := flag.String("data", "./data", "账号与仓库数据目录")
+	cert := flag.String("cert", "certs/server.crt", "服务端证书链")
+	key := flag.String("key", "certs/server.key", "服务端证书私钥")
+	flag.Parse()
+	store, err := NewStore(*data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Fatal(newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key))
 }

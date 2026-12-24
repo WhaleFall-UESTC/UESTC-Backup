@@ -16,7 +16,9 @@ import (
 )
 
 type testRepo struct {
-	*httptest.Server
+	server          *httptest.Server
+	client          *http.Client
+	origin          string
 	base, token, id string
 	store           *Store
 }
@@ -29,7 +31,7 @@ func startServer(t *testing.T, dir string) testRepo {
 	}
 	srv := httptest.NewServer(newRouter(store))
 	t.Cleanup(srv.Close)
-	return testRepo{Server: srv, base: srv.URL, store: store}
+	return testRepo{server: srv, client: srv.Client(), origin: srv.URL, base: srv.URL, store: store}
 }
 
 func startRepo(t *testing.T, dir string) testRepo {
@@ -46,7 +48,7 @@ func (s testRepo) request(t *testing.T, method, path string, data []byte, status
 	if s.token != "" {
 		req.Header.Set("Authorization", "Bearer "+s.token)
 	}
-	resp, err := s.Client().Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestRepositoryBlocks(t *testing.T) {
 // 比实际写出的字节多声明一个字节，即使已有完整 JSON 也不能当作成功上传
 func (s testRepo) interrupt(t *testing.T, method, path string, data []byte) {
 	t.Helper()
-	addr := s.Listener.Addr()
+	addr := s.server.Listener.Addr()
 	conn, err := net.DialTCP("tcp", nil, addr.(*net.TCPAddr))
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +149,7 @@ func TestRepositoryFirstVersion(t *testing.T) {
 	s.request(t, "POST", "/versions", []byte(version), 204)
 	retry := strings.Replace(version, fmt.Sprintf("%q,%q", a, b), fmt.Sprintf("%q,%q,%q", b, a, b), 1)
 	s.request(t, "POST", "/versions", []byte(retry), 204)
-	s.Close()
+	s.server.Close()
 
 	s = startServer(t, dir).login(t, "test")
 	s.checkJSON(t, "GET", "/versions", "", "["+info+"]")

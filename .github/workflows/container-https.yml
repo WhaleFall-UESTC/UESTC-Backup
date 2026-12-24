@@ -1,0 +1,44 @@
+name: Container HTTPS
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/scripts/check-container-https.sh'
+      - '.github/workflows/container-https.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-linux:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      UBUNTU_IMAGE: ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: server/go.mod
+          cache: false
+      - name: Build native Windows test client
+        working-directory: server
+        run: go test -c -o check-https.exe .
+      - name: Download Ubuntu root filesystem
+        run: |
+          $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
+          foreach ($file in @($env:UBUNTU_IMAGE, 'SHA256SUMS')) {
+            curl.exe -fsSL --retry 2 --connect-timeout 15 --max-time 120 --speed-limit 8192 --speed-time 30 "$base/$file" -o "$env:RUNNER_TEMP\$file"
+            if ($LASTEXITCODE) { throw "Download failed for $file" }
+          }
+      - name: Verify Ubuntu SHA-256
+        run: |
+          $hash = (Get-FileHash "$env:RUNNER_TEMP\$env:UBUNTU_IMAGE" -Algorithm SHA256).Hash
+          $sums = Get-Content "$env:RUNNER_TEMP\SHA256SUMS"
+          if (-not ($sums -match "^$hash\s+\*?$([regex]::Escape($env:UBUNTU_IMAGE))$")) { throw 'Ubuntu checksum mismatch' }
+      - name: Import Ubuntu into WSL2
+        timeout-minutes: 3
+        run: wsl.exe --import BackupCI "$env:LOCALAPPDATA\BackupCI" "$env:RUNNER_TEMP\$env:UBUNTU_IMAGE" --version 2
+      - name: Connect Windows client to Linux Docker before and after recreation
+        run: wsl.exe -d BackupCI -u root --exec bash .github/scripts/check-container-https.sh
