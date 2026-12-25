@@ -5,6 +5,12 @@ export namespace backup {
 	    exclude_dirs?: string[];
 	    include_files?: string[];
 	    exclude_files?: string[];
+	    include_paths?: string[];
+	    exclude_paths?: string[];
+	    min_bytes?: number;
+	    max_bytes?: number;
+	    modified_from?: string;
+	    modified_to?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Filter(source);
@@ -16,6 +22,12 @@ export namespace backup {
 	        this.exclude_dirs = source["exclude_dirs"];
 	        this.include_files = source["include_files"];
 	        this.exclude_files = source["exclude_files"];
+	        this.include_paths = source["include_paths"];
+	        this.exclude_paths = source["exclude_paths"];
+	        this.min_bytes = source["min_bytes"];
+	        this.max_bytes = source["max_bytes"];
+	        this.modified_from = source["modified_from"];
+	        this.modified_to = source["modified_to"];
 	    }
 	}
 

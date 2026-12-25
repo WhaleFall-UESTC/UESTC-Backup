@@ -33,14 +33,37 @@ const includeDirs = ref('')
 const excludeDirs = ref('')
 const includeFiles = ref('')
 const excludeFiles = ref('')
+const includePaths = ref('')
+const excludePaths = ref('')
+const minBytes = ref('')
+const maxBytes = ref('')
+const modifiedFrom = ref('')
+const modifiedTo = ref('')
+const sizeValue = (text: string) => text.trim() === '' ? undefined : Number(text)
+const sizeError = computed(() => {
+  for (const text of [minBytes.value, maxBytes.value]) {
+    if (text.trim() && (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(Number(text)))) {
+      return '文件大小须为非负整数字节数'
+    }
+  }
+  const min = sizeValue(minBytes.value)
+  const max = sizeValue(maxBytes.value)
+  return min !== undefined && max !== undefined && min > max ? '大小下限不能大于上限' : ''
+})
 const rules = (text: string) => text.split('\n').map((s) => s.trim()).filter(Boolean)
 const filter = computed(() => ({
   include_dirs: rules(includeDirs.value),
   exclude_dirs: rules(excludeDirs.value),
   include_files: rules(includeFiles.value),
   exclude_files: rules(excludeFiles.value),
+  include_paths: rules(includePaths.value),
+  exclude_paths: rules(excludePaths.value),
+  min_bytes: sizeValue(minBytes.value),
+  max_bytes: sizeValue(maxBytes.value),
+  modified_from: modifiedFrom.value.trim(),
+  modified_to: modifiedTo.value.trim(),
 }))
-const hasFilter = computed(() => Object.values(filter.value).some((list) => list.length > 0))
+const hasFilter = computed(() => Object.values(filter.value).some((value) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== ''))
 const preview = ref<Awaited<ReturnType<typeof api.previewBackup>> | null>(null)
 const previewError = ref('')
 const previewing = ref(false)
@@ -56,6 +79,7 @@ watch([source, filter, kind], () => {
 }, { flush: 'sync' })
 
 async function refreshPreview() {
+  if (sizeError.value) return
   const request = ++previewRequest
   preview.value = null
   previewError.value = ''
@@ -166,6 +190,7 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
+    if (sizeError.value) return false
     if (kind.value !== 'archive' && hasFilter.value) return setError('source', '筛选暂仅支持单文件归档，请清空规则或更改目标类型')
     if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
@@ -283,6 +308,12 @@ onMounted(async () => {
   excludeDirs.value = t.filter?.exclude_dirs?.join('\n') ?? ''
   includeFiles.value = t.filter?.include_files?.join('\n') ?? ''
   excludeFiles.value = t.filter?.exclude_files?.join('\n') ?? ''
+  includePaths.value = t.filter?.include_paths?.join('\n') ?? ''
+  excludePaths.value = t.filter?.exclude_paths?.join('\n') ?? ''
+  minBytes.value = t.filter?.min_bytes == null ? '' : String(t.filter.min_bytes)
+  maxBytes.value = t.filter?.max_bytes == null ? '' : String(t.filter.max_bytes)
+  modifiedFrom.value = t.filter?.modified_from ?? ''
+  modifiedTo.value = t.filter?.modified_to ?? ''
   kind.value = targetKind(t)
   mode.value = t.retention?.mode || 'all'
   amount.value = t.retention?.value || ''
@@ -408,14 +439,22 @@ onMounted(async () => {
           <div class="card panel">
             <div class="panel-title">筛选规则</div>
             <template v-if="kind === 'archive' || hasFilter">
-              <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。目录规则匹配目录名或以 / 分隔的相对路径；文件规则匹配文件名。排除优先。</p>
+              <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。路径以 / 分隔并相对于源目录，匹配目录时包含或排除其子树。目录规则匹配目录名或相对路径；文件名规则只匹配名称。同类包含规则满足任意一条即可，不同条件同时满足，排除优先。</p>
               <div class="filter-controls">
                 <label>包含目录<textarea v-model="includeDirs" class="input" rows="2" placeholder="资料*" /></label>
                 <label>排除目录<textarea v-model="excludeDirs" class="input" rows="2" placeholder="node_modules" /></label>
                 <label>包含文件名<textarea v-model="includeFiles" class="input" rows="2" placeholder="*.txt" /></label>
                 <label>排除文件名<textarea v-model="excludeFiles" class="input" rows="2" placeholder="*.tmp" /></label>
+                <label>包含路径<textarea v-model="includePaths" class="input" rows="2" placeholder="资料/项目" /></label>
+                <label>排除路径<textarea v-model="excludePaths" class="input" rows="2" placeholder="资料/项目/草稿.txt" /></label>
+                <label>最小大小（字节）<input v-model="minBytes" class="input" inputmode="numeric" placeholder="不限" /></label>
+                <label>最大大小（字节）<input v-model="maxBytes" class="input" inputmode="numeric" placeholder="不限" /></label>
+                <label>修改时间起点<input v-model="modifiedFrom" class="input" placeholder="不限" /></label>
+                <label>修改时间终点<input v-model="modifiedTo" class="input" placeholder="不限" /></label>
               </div>
-              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || kind !== 'archive'" @click="refreshPreview">
+              <p class="hint">大小和修改时间包含等于边界的文件，目录不受这两项限制。时间格式如 2026-12-25T09:00:00+08:00（须带时区），留空表示不限。</p>
+              <p v-if="sizeError" class="field-error" role="alert">{{ sizeError }}</p>
+              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || !!sizeError || kind !== 'archive'" @click="refreshPreview">
                 {{ previewing ? '正在扫描…' : '预览备份' }}
               </button>
               <p v-if="previewError" class="field-error" role="alert">{{ previewError }}</p>
