@@ -38,6 +38,7 @@ type Task struct {
 
 	Retention repository.Retention `json:"retention,omitzero"`
 	Filter    *backup.Filter       `json:"filter,omitempty"`
+	Schedule  *Schedule            `json:"schedule,omitempty"`
 }
 
 // Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
@@ -71,6 +72,12 @@ func Load(path string) ([]Task, error) {
 		}
 		if err := t.validateFilter(kind); err != nil {
 			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
+		}
+		if err := t.validateSchedule(kind); err != nil {
+			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
+		}
+		if t.Schedule != nil && t.Schedule.NextRun <= 0 {
+			return nil, errs.Newf(errs.InvalidArgument, "task %q has no next run", t.Name).At(path)
 		}
 		if t.ID == "" {
 			return nil, errs.Newf(errs.InvalidArgument, "task %q has no ID", t.Name).At(path)
@@ -113,6 +120,7 @@ func Add(list []Task, t Task) ([]Task, error) {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
 	t.ID = rand.Text()
+	t.setNextRun(Task{})
 	return append(list, t), nil
 }
 
@@ -133,6 +141,7 @@ func Update(list []Task, name string, t Task) ([]Task, error) {
 		return nil, errs.Newf(errs.InvalidArgument, "task %q already exists", t.Name)
 	}
 	t.ID = list[i].ID
+	t.setNextRun(list[i])
 	list[i] = t
 	return list, nil
 }
@@ -202,6 +211,9 @@ func Validate(t Task) error {
 		return err
 	}
 	if err := t.validateFilter(kind); err != nil {
+		return err
+	}
+	if err := t.validateSchedule(kind); err != nil {
 		return err
 	}
 	switch kind {
