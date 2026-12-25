@@ -1,60 +1,30 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import * as api from '../api'
-import type { ArchiveInfo, ArchiveRecord, Snapshot, Task } from '../api'
-import { ApiError, ErrCode } from '../api'
+import type { ArchiveInfo, Task } from '../api'
 import { targetKind, targetLabels } from '../task-target'
 import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
-import { currentJob, lastJob } from '../store/jobs'
+import { currentJob } from '../store/jobs'
 import { notify } from '../store/notices'
-import { loadSettings, settings } from '../store/settings'
 import { fmtDur, fmtSize, fmtTime, isIndeterminate, phaseLine, rel } from '../format'
+import { useRestoreFlow } from '../restore-flow'
 import ArchiveTree from '../components/ArchiveTree.vue'
 import RemoteTarget from '../components/RemoteTarget.vue'
-import type { ArchiveSelection } from '../components/ArchiveTree.vue'
 
-type StepKey = 'version' | 'password' | 'files' | 'options'
-type View = 'pick' | 'remote' | 'flow' | 'progress'
+const {
+  view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
+  loading: processing, password, passwordError, records, treeError, where, target, targetError, conflict,
+  remoteTarget, remoteLoginPath, remotePickerKey, restoreName,
+  displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
+  canOpenSource, openArchive, openRepository, openRemote, backToSources, selectFiles,
+  next, prev, goStep, retryPassword, again, cancel, showRunning, resumeFinished,
+} = useRestoreFlow((dst) => window.confirm('还原会覆盖 ' + dst + ' 中的同名文件。继续还原？'))
 
-let lastRestoreJobId = ''
-
-interface SelectedArchive {
-  path: string
-  name: string
-  source: string
-  info: ArchiveInfo
-}
-
-const view = ref<View>('pick')
-const step = ref<StepKey>('files')
-const archive = ref<SelectedArchive | null>(null)
-const repository = ref<Awaited<ReturnType<typeof api.openLocalRepository>> | null>(null)
-const versionID = ref('')
-const versions = computed(() => [...(repository.value?.versions ?? [])].sort(
-  (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id),
-))
-const verifyStatus = ref<{ text: string; failed: boolean } | null>(null)
-const verifying = ref(false)
-const restoreName = computed(() => versionID.value && repository.value ? baseName(repository.value.path) : archive.value?.name)
-const password = ref('')
-const passwordError = ref('')
-const loading = ref(false)
-const records = ref<ArchiveRecord[]>([])
-const selection = ref<ArchiveSelection>({ only: [], files: 0, bytes: 0 })
-const treeError = ref('')
-const remoteTarget = ref('')
+const choosing = ref(false)
+const loading = computed(() => processing.value || choosing.value)
 const targetIcons = { archive: '#i-archive', local_repository: '#i-folder', remote_repository: '#i-database' }
 const taskInfo = ref<Record<string, ArchiveInfo | string>>({})
-const where = ref<'original' | 'other'>('original')
-const target = ref('')
-const targetError = ref('')
-const conflict = ref(2)
-const starting = ref(false)
-const jobId = ref('')
-const resultSnapshot = ref<Snapshot | null>(null)
-const logLines = ref<string[]>([])
-
 const conflicts = [
   { value: 2, label: '跳过', description: '目标里已有的文件不动，只写入没有的。' },
   { value: 1, label: '覆盖', description: '目标里的同名文件会被归档里的盖掉。' },
@@ -62,12 +32,6 @@ const conflicts = [
   { value: 0, label: '目标非空就停', description: '目标目录里已经有文件时不还原，直接报错。' },
 ]
 
-const displayJob = computed(() => {
-  if (currentJob.value?.id === jobId.value) return currentJob.value
-  if (resultSnapshot.value?.id === jobId.value) return resultSnapshot.value
-  return null
-})
-const running = computed(() => starting.value || displayJob.value?.state === 'running')
 const result = computed(() => displayJob.value?.result ?? null)
 const progressPct = computed(() => {
   const j = displayJob.value
@@ -86,19 +50,11 @@ const resultBadge = computed(() => {
   return state === 'done' ? 'ok' : state === 'cancelled' ? 'cancel' : 'fail'
 })
 const unsupported = computed(() => result.value?.unsupported ?? [])
-const busyLabel = computed(() => (loading.value ? '正在处理…' : nextLabel.value))
-
-const steps = computed(() => {
-  const list: { key: StepKey; label: string }[] = []
-  if (repository.value || archive.value?.info.encrypted) list.push({ key: 'password', label: '口令' })
-  if (repository.value) list.push({ key: 'version', label: '版本' })
-  list.push({ key: 'files', label: '选文件' }, { key: 'options', label: '选项' })
-  return list
+const nextLabel = computed(() => {
+  if (loading.value) return '正在处理…'
+  return step.value === 'options' ? '开始还原' : '继续'
 })
-const stepIndex = computed(() => steps.value.findIndex((s) => s.key === step.value))
-const lastStep = computed(() => stepIndex.value === steps.value.length - 1)
-const nextLabel = computed(() => (lastStep.value ? '开始还原' : '继续'))
-const baseName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
+const displayedRemotePath = computed(() => remoteLoginPath.value || remoteTarget.value)
 
 function taskInfoText(name: string): string {
   const info = taskInfo.value[name]
@@ -106,351 +62,52 @@ function taskInfoText(name: string): string {
   return typeof info === 'string' ? info : fmtSize(info.size)
 }
 
-function busyTip() {
-  notify('warn', '有作业正在进行', '等它结束再来。')
-}
-
-async function openArchive(path: string, source = '', name = '') {
-  if (loading.value) return
-  if (currentJob.value) {
-    busyTip()
-    return
-  }
-  loading.value = true
-  try {
-    try {
-      await loadSettings()
-    } catch (e) {
-      notify('warn', '设置读不出来', e instanceof Error ? e.message : String(e))
-    }
-    const info = await api.inspectArchive(path)
-    versionID.value = ''
-    repository.value = null
-    archive.value = { path, source, name: name || baseName(path), info }
-    password.value = ''
-    passwordError.value = ''
-    records.value = []
-    selection.value = { only: [], files: 0, bytes: 0 }
-    treeError.value = ''
-    where.value = source ? 'original' : 'other'
-    target.value = ''
-    targetError.value = ''
-    conflict.value = settings.value.restore_conflict
-    step.value = info.encrypted ? 'password' : 'files'
-    view.value = 'flow'
-    if (!info.encrypted) await loadRecords('')
-  } catch (e) {
-    notify('fail', '归档不存在或无法读取', e instanceof Error ? e.message : String(e))
-  } finally {
-    loading.value = false
-  }
-}
-
-async function openRepository(path?: string, remote = false) {
-  if (loading.value) return
-  if (currentJob.value) {
-    busyTip()
-    return
-  }
-  loading.value = true
-  try {
-    const dir = path ?? await api.pickFolder('选择本地仓库目录')
-    if (!dir) return
-    repository.value = remote ? await api.openRemoteRepository(dir) : await api.openLocalRepository(dir)
-    archive.value = null
-    versionID.value = versions.value[0]?.id ?? ''
-    selection.value = { only: [], files: 0, bytes: 0 }
-    treeError.value = ''
-    target.value = ''
-    targetError.value = ''
-    password.value = ''
-    where.value = 'other'
-    passwordError.value = ''
-    records.value = []
-    verifyStatus.value = null
-    conflict.value = settings.value.restore_conflict
-    step.value = versions.value.length ? 'password' : 'version'
-    view.value = 'flow'
-  } catch (e) {
-    if (remote && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) {
-      loginAgain(path ?? '', e.message)
-    } else {
-      notify('fail', '无法打开仓库', e instanceof Error ? e.message : String(e))
-    }
-  } finally {
-    loading.value = false
-  }
-}
-
-function loginAgain(path: string, message: string) {
-  password.value = ''
-  repository.value = null
-  records.value = []
-  remoteTarget.value = path
-  view.value = 'remote'
-  notify('warn', '需要登录远端仓库', message)
-}
-
-function openRemote(destination = '') {
-  if (loading.value) return
-  if (currentJob.value) return busyTip()
-  remoteTarget.value = destination
-  view.value = 'remote'
-}
-
 function openTask(task: Task) {
+  if (choosing.value) return
   const kind = targetKind(task)
-  if (kind === 'remote_repository') void openRepository(task.destination, true)
-  if (kind === 'local_repository') void openRepository(task.destination)
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
+  else void openRepository(task.destination, kind === 'remote_repository')
 }
 
-async function chooseFile() {
-  if (loading.value) return
-  if (currentJob.value) {
-    busyTip()
-    return
-  }
-  const path = await api.pickArchive('选择要还原的 .dbkp 文件')
-  if (path) await openArchive(path)
-}
-
-async function loadRecords(pw: string) {
-  const repo = repository.value
-  const current = archive.value
-  if (!repo && !current) return
-  loading.value = true
-  verifyStatus.value = null
-  passwordError.value = ''
+async function chooseSource(kind: 'archive' | 'repository') {
+  if (choosing.value || !canOpenSource()) return
+  choosing.value = true
   try {
-    records.value = repo
-      ? await api.browseRepository(repo.path, versionID.value, pw)
-      : await api.browseArchive(current!.path, pw)
-    password.value = pw
-    step.value = 'files'
-  } catch (e) {
-    if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
-      busyTip()
-    } else if (repo && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) {
-      loginAgain(repo.path, e.message)
-    } else if (e instanceof ApiError && e.code === ErrCode.WrongPassword) {
-      passwordError.value = '口令不对，请重新输入'
-      step.value = 'password'
-    } else if (repo) {
-      step.value = 'version'
-      verifyStatus.value = { text: e instanceof Error ? e.message : String(e), failed: true }
+    if (kind === 'archive') {
+      const path = await api.pickArchive('选择要还原的 .dbkp 文件')
+      if (path) await openArchive(path)
     } else {
-      const message = e instanceof Error ? e.message : String(e)
-      if (current?.info.encrypted) {
-        passwordError.value = message
-      } else {
-        view.value = 'pick'
-        notify('fail', '无法读取归档文件列表', message)
-      }
+      const path = await api.pickFolder('选择本地仓库目录')
+      if (path) await openRepository(path)
     }
+  } catch (e) {
+    notify('fail', '无法选择备份位置', e instanceof Error ? e.message : String(e))
   } finally {
-    loading.value = false
+    choosing.value = false
   }
-}
-
-function onSelection(value: ArchiveSelection) {
-  selection.value = value
-  treeError.value = ''
-}
-
-async function next() {
-  if ((!archive.value && !repository.value) || loading.value) return
-  if (step.value === 'version') {
-    await verifyVersion()
-    return
-  }
-  if (step.value === 'password') {
-    if (!password.value) {
-      passwordError.value = '请输入口令'
-      return
-    }
-    if (repository.value) step.value = 'version'
-    else await loadRecords(password.value)
-    return
-  }
-  if (step.value === 'files') {
-    if (!selection.value.files) {
-      treeError.value = '至少选一个文件'
-      return
-    }
-    step.value = 'options'
-    return
-  }
-  if (step.value === 'options') await startRestore()
 }
 
 async function chooseTarget() {
-  const path = await api.pickFolder('选择还原目标目录')
-  if (!path) return
-  target.value = path
-  targetError.value = ''
-}
-
-async function startRestore() {
-  const current = archive.value
-  const repo = versionID.value ? repository.value : null
-  if ((!current && !repo) || loading.value) return
-  if (currentJob.value) {
-    busyTip()
-    return
-  }
-  const dst = !repo && where.value === 'original' ? current?.source : target.value.trim()
-  if (!dst) {
-    targetError.value = where.value === 'original' ? '这份归档没有记录原位置，请另选目录' : '请选择目标目录'
-    return
-  }
-  if (conflict.value === 1 && !window.confirm('还原会覆盖目标目录中的同名文件。继续还原？')) return
-  await startJob('restore', () => repo
-    ? api.startRepositoryRestore(repo.path, versionID.value, { dst, password: password.value, conflict: conflict.value, only: selection.value.only })
-    : api.startRestore(current!.path, dst, password.value, conflict.value, selection.value.only))
-}
-
-async function verifyVersion() {
-  const repo = repository.value
-  if (!repo || !versionID.value || loading.value) return
-  if (currentJob.value) {
-    busyTip()
-    return
-  }
-  verifyStatus.value = null
-  await startJob('verify', () => api.startRepositoryVerify(repo.path, versionID.value, password.value))
-}
-
-async function startJob(kind: 'restore' | 'verify', launch: () => Promise<string>) {
-  loading.value = true
-  starting.value = true
-  verifying.value = kind === 'verify'
-  jobId.value = ''
-  resultSnapshot.value = null
-  logLines.value = []
-  view.value = 'progress'
+  if (loading.value) return
+  choosing.value = true
   try {
-    const id = await launch()
-    jobId.value = id
-    if (kind === 'restore') lastRestoreJobId = id
+    const path = await api.pickFolder('选择还原目标目录')
+    if (!path) return
+    target.value = path
+    targetError.value = ''
   } catch (e) {
-    starting.value = false
-    view.value = 'flow'
-    verifying.value = false
-    if (e instanceof ApiError && e.code === ErrCode.JobBusy) busyTip()
-    else if (repository.value && e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) loginAgain(repository.value.path, e.message)
-    else {
-      const message = e instanceof Error ? e.message : String(e)
-      if (kind === 'verify') verifyStatus.value = { text: `校验启动失败：${message}`, failed: true }
-      else notify('fail', '还原启动失败', message)
-    }
+    notify('fail', '无法选择目标目录', e instanceof Error ? e.message : String(e))
   } finally {
-    loading.value = false
+    choosing.value = false
   }
-  syncJob()
-}
-
-function cancelRestore() {
-  if (jobId.value) api.cancelJob(jobId.value).catch((e: ApiError) => notify('fail', '取消失败', e.message))
-}
-
-function again() {
-  starting.value = false
-  resultSnapshot.value = null
-  jobId.value = ''
-  logLines.value = []
-  view.value = archive.value || repository.value ? 'flow' : 'pick'
-  step.value = 'options'
-}
-
-function retryPassword() {
-  starting.value = false
-  resultSnapshot.value = null
-  jobId.value = ''
-  records.value = []
-  selection.value = { only: [], files: 0, bytes: 0 }
-  password.value = ''
-  passwordError.value = ''
-  view.value = archive.value || repository.value ? 'flow' : 'pick'
-  step.value = 'password'
 }
 
 function goHome() {
   currentPage.value = 'home'
 }
 
-function showRunning() {
-  const job = currentJob.value
-  if (!job || job.kind !== 'restore') return
-  starting.value = false
-  jobId.value = job.id
-  lastRestoreJobId = job.id
-  resultSnapshot.value = null
-  view.value = 'progress'
-}
-
-function syncJob() {
-  if (!jobId.value) return
-  const snapshot = currentJob.value?.id === jobId.value ? currentJob.value : lastJob.value?.id === jobId.value ? lastJob.value : null
-  if (!snapshot || snapshot.state === 'running') return
-  if (snapshot.result?.code === ErrCode.RemoteLoginRequired && repository.value) {
-    verifying.value = false
-    starting.value = false
-    jobId.value = ''
-    loginAgain(repository.value.path, snapshot.result.message)
-    return
-  }
-  if (snapshot.kind === 'verify') {
-    const result = snapshot.result
-    const text = snapshot.state === 'done' && result
-      ? `校验通过，${result.files} 个文件，${fmtSize(result.bytes)}`
-      : snapshot.state === 'cancelled' ? '已取消校验' : `校验失败：${result?.message || '无法校验此版本'}`
-    verifyStatus.value = { text, failed: snapshot.state === 'failed' }
-    verifying.value = false
-    starting.value = false
-    jobId.value = ''
-    step.value = 'version'
-    view.value = 'flow'
-    if (snapshot.state === 'done' && result?.code === 0) void loadRecords(password.value)
-    else if (result?.code === ErrCode.WrongPassword) {
-      passwordError.value = '口令不对，请重新输入'
-      step.value = 'password'
-    }
-    return
-  }
-  resultSnapshot.value = snapshot
-}
-
-function appendLog() {
-  const snapshot = displayJob.value
-  if (!snapshot || snapshot.state !== 'running') return
-  const line = snapshot.path ? `${snapshot.phase} ${snapshot.path}` : snapshot.phase
-  if (!line.trim() || logLines.value[logLines.value.length - 1] === line) return
-  logLines.value.push(line)
-  if (logLines.value.length > 200) logLines.value.shift()
-}
-
-function prev() {
-  if (loading.value) return
-  if (stepIndex.value === 0) {
-    view.value = 'pick'
-    return
-  }
-  const i = stepIndex.value
-  if (i > 0) goStep(steps.value[i - 1].key)
-}
-
-function goStep(key: StepKey) {
-  if (loading.value) return
-  const i = steps.value.findIndex((s) => s.key === key)
-  if (i >= 0 && i <= stepIndex.value) {
-    step.value = key
-    verifyStatus.value = null
-  }
-}
-
 function onKeydown(e: KeyboardEvent) {
-  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
+  if (loading.value || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return
   const el = e.target
   if (!(el instanceof HTMLInputElement) || el.readOnly) return
   if (el.type !== 'password' && !(step.value === 'options' && el.type === 'text')) return
@@ -458,7 +115,7 @@ function onKeydown(e: KeyboardEvent) {
   void next()
 }
 
-function loadTaskInfo() {
+watch(tasks, () => {
   for (const task of tasks.value) {
     if (targetKind(task) !== 'archive') continue
     void api.inspectArchive(task.destination).then(
@@ -466,36 +123,15 @@ function loadTaskInfo() {
       () => { taskInfo.value[task.name] = '归档不可用' },
     )
   }
-}
-
-watch(tasks, loadTaskInfo, { immediate: true })
-watch([currentJob, lastJob], syncJob, { deep: true })
-watch(displayJob, (snapshot) => {
-  if (snapshot) starting.value = false
-  appendLog()
-}, { deep: true })
+}, { immediate: true })
 
 onMounted(() => {
   const requestedTaskID = restoreTaskID.value
   restoreTaskID.value = ''
-  const job = currentJob.value
-  if (job?.kind === 'restore') {
-    showRunning()
-    return
-  }
-  if (requestedTaskID) {
-    const task = tasks.value.find((item) => item.id === requestedTaskID)
-    if (task) {
-      void openTask(task)
-      return
-    }
-  }
-  const finished = lastJob.value
-  if (finished?.kind === 'restore' && finished.id === lastRestoreJobId) {
-    jobId.value = finished.id
-    resultSnapshot.value = finished
-    view.value = 'progress'
-  }
+  if (showRunning()) return
+  const task = requestedTaskID && tasks.value.find((item) => item.id === requestedTaskID)
+  if (task) openTask(task)
+  else resumeFinished()
 })
 </script>
 
@@ -531,11 +167,11 @@ onMounted(() => {
       </div>
       <div v-if="tasks.length" class="divider">或者直接选择备份位置</div>
       <div class="pick-list">
-        <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseFile">
+        <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseSource('archive')">
           <span class="entry-icon"><svg class="ico"><use href="#i-archive" /></svg></span>
           <span class="entry-text"><strong>从 .dbkp 文件还原</strong><span class="hint block">选择归档文件</span></span>
         </button>
-        <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="openRepository()">
+        <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseSource('repository')">
           <span class="entry-icon"><svg class="ico"><use href="#i-folder" /></svg></span>
           <span class="entry-text"><strong>从本地仓库还原</strong><span class="hint block">选择仓库目录</span></span>
         </button>
@@ -551,11 +187,11 @@ onMounted(() => {
     <div class="flow-body">
       <h2 class="page-title">选择远端仓库</h2>
       <div class="card card-body">
-        <RemoteTarget v-model="remoteTarget" />
+        <RemoteTarget :key="remotePickerKey" v-model="remoteTarget" :fixed="remoteLoginPath" />
       </div>
-      <p v-if="remoteTarget" class="path" :title="remoteTarget">{{ remoteTarget }}</p>
+      <p v-if="displayedRemotePath" class="path" :title="displayedRemotePath">{{ displayedRemotePath }}</p>
       <div class="form-actions">
-        <button type="button" class="btn secondary" :disabled="loading" @click="view = 'pick'">返回</button>
+        <button type="button" class="btn secondary" :disabled="loading" @click="backToSources">返回</button>
         <button type="button" class="btn primary" :disabled="!remoteTarget || loading" @click="openRepository(remoteTarget, true)">
           {{ loading ? '正在读取…' : '打开仓库' }}
         </button>
@@ -567,7 +203,7 @@ onMounted(() => {
     <header class="flow-header">
       <ol class="stepper">
         <li v-for="(s, i) in steps" :key="s.key" :class="{ done: i < stepIndex, current: i === stepIndex }">
-          <button type="button" class="step" :disabled="i > stepIndex" @click="goStep(s.key)">
+          <button type="button" class="step" :disabled="loading || i > stepIndex" @click="goStep(s.key)">
             <span class="node"><svg v-if="i < stepIndex" class="ico sm"><use href="#i-check" /></svg><template v-else>{{ i + 1 }}</template></span>
             <span class="lbl">{{ s.label }}</span>
           </button>
@@ -610,7 +246,8 @@ onMounted(() => {
 
       <section v-show="step === 'files'" class="flow-body wide">
         <h2 class="page-title">选文件</h2>
-        <ArchiveTree :records="records" @change="onSelection" />
+        <p v-if="verifyStatus" role="status" class="hint">{{ verifyStatus.text }}</p>
+        <ArchiveTree :records="records" @change="selectFiles" />
         <span v-if="treeError" class="field-error spaced">{{ treeError }}</span>
       </section>
 
@@ -625,7 +262,7 @@ onMounted(() => {
           <div v-if="where === 'other'" class="field">
             <div class="input-group">
               <input v-model="target" class="input" :class="{ invalid: !!targetError }" type="text" aria-label="还原目标目录" :aria-invalid="!!targetError" aria-describedby="rw-target-error" placeholder="D:\restore" @input="targetError = ''" />
-              <button type="button" class="btn secondary" @click="chooseTarget">浏览…</button>
+              <button type="button" class="btn secondary" :disabled="loading" @click="chooseTarget">浏览…</button>
             </div>
             <span v-if="targetError" id="rw-target-error" class="field-error" role="alert">{{ targetError }}</span>
           </div>
@@ -640,8 +277,8 @@ onMounted(() => {
     </form>
 
     <div class="flow-foot" :class="{ wide: step === 'files' }">
-      <button type="button" class="btn secondary" @click="prev"><svg class="ico sm"><use href="#i-arrow-left" /></svg>{{ stepIndex === 0 ? '返回' : '上一步' }}</button>
-      <button type="button" class="btn primary" :disabled="loading || (step === 'version' && !versionID)" @click="next">{{ busyLabel }}<svg class="ico sm"><use href="#i-arrow-right" /></svg></button>
+      <button type="button" class="btn secondary" :disabled="loading" @click="prev"><svg class="ico sm"><use href="#i-arrow-left" /></svg>{{ stepIndex === 0 ? '返回' : '上一步' }}</button>
+      <button type="button" class="btn primary" :disabled="loading || (step === 'version' && !versionID)" @click="next">{{ nextLabel }}<svg class="ico sm"><use href="#i-arrow-right" /></svg></button>
     </div>
   </section>
 
@@ -659,7 +296,7 @@ onMounted(() => {
             <p><span class="label">已处理文件</span><span class="value">{{ displayJob ? `${displayJob.done_files} / ${displayJob.total_files}` : '—' }}</span></p>
             <p><span class="label">已处理大小</span><span class="value">{{ displayJob ? `${fmtSize(displayJob.done_bytes)} / ${fmtSize(displayJob.total_bytes)}` : '—' }}</span></p>
           </div>
-          <div v-if="jobId" class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancelRestore"><svg class="ico sm"><use href="#i-stop" /></svg>{{ verifying ? '取消校验' : '取消还原' }}</button></div>
+          <div v-if="jobId" class="form-actions end spaced-top"><button type="button" class="btn secondary" @click="cancel"><svg class="ico sm"><use href="#i-stop" /></svg>{{ verifying ? '取消校验' : '取消还原' }}</button></div>
         </template>
         <template v-else-if="displayJob">
           <div class="result-head">
@@ -681,7 +318,7 @@ onMounted(() => {
           <p v-else-if="displayJob.state === 'failed'" class="error-text result-note">{{ result?.message || '还原失败' }}</p>
           <p v-else class="hint result-note">已取消「{{ restoreName }}」的还原。</p>
           <div class="form-actions end spaced-top">
-            <button v-if="result?.code === ErrCode.WrongPassword" type="button" class="btn secondary" @click="retryPassword">重新输入口令</button>
+            <button v-if="canRetryPassword" type="button" class="btn secondary" @click="retryPassword">重新输入口令</button>
             <button type="button" class="btn secondary" @click="again">{{ displayJob.state === 'done' ? '再还原一次' : '返回调整' }}</button>
             <button type="button" class="btn primary" @click="goHome">返回首页</button>
           </div>
