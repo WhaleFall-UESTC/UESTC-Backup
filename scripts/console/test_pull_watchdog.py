@@ -102,6 +102,11 @@ class PullWatchdogTest(unittest.TestCase):
             self.pull("ingest", stall_seconds=1, max_seconds=2)
         self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite growing ingest")
 
+    def test_buildx_state_is_not_under_docker_config(self):
+        # 控制台服务用 ProtectSystem=full 把 /etc 挂成只读，buildx 每次构建都要写自己的状态目录
+        env = self.globals["DOCKER_ENV"]
+        self.assertFalse(Path(env["BUILDX_CONFIG"]).is_relative_to(env["DOCKER_CONFIG"]))
+
     def test_source_repo_with_at_sign_is_accepted(self):
         config = self.globals["CONFIG"]
         config.write_text(json.dumps({
