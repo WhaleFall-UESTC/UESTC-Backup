@@ -5,38 +5,61 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
-func newRouter(s *Store) *http.ServeMux {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("OK"))
-	})
-	mux.HandleFunc("POST /auth/register", s.registerUser)
-	mux.HandleFunc("POST /auth/login", s.login)
-	mux.HandleFunc("POST /auth/logout", s.logout)
-	mux.HandleFunc("GET /repos", s.listRepos)
-	private := s.ownedRepo(repositoryRoutes(s))
-	mux.Handle("/repos/{repo}", private)
-	mux.Handle("/repos/{repo}/", private)
-	return mux
+func init() {
+	gin.SetMode(gin.ReleaseMode)
 }
 
-func repositoryRoutes(s *Store) *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /repos/{repo}/encryption", s.inRepo(repository.getEncryption))
-	mux.HandleFunc("PUT /repos/{repo}/encryption", s.inRepo(repository.putEncryption))
-	mux.HandleFunc("POST /repos/{repo}/blocks/missing", s.inRepo(repository.queryMissing))
-	mux.HandleFunc("PUT /repos/{repo}/blocks/{id}", s.inRepo(repository.putBlock))
-	mux.HandleFunc("GET /repos/{repo}/blocks/{id}", s.inRepo(repository.getBlock))
-	mux.HandleFunc("POST /repos/{repo}/versions", s.inRepo(repository.commitVersion))
-	mux.HandleFunc("GET /repos/{repo}/versions", s.inRepo(repository.listVersions))
-	mux.HandleFunc("GET /repos/{repo}/versions/{id}", s.inRepo(repository.getVersion))
-	mux.HandleFunc("DELETE /repos/{repo}/versions/{id}", s.inRepo(repository.deleteVersion))
+// 原来的 ServeMux 会为每条 GET 路由同时处理 HEAD。
+func readRoute(routes gin.IRoutes, path string, handler gin.HandlerFunc) {
+	routes.GET(path, handler)
+	routes.HEAD(path, handler)
+}
 
-	return mux
+func newRouter(s *Store) *gin.Engine {
+	router := gin.New()
+	router.UseRawPath = true
+	router.RedirectTrailingSlash = false
+	router.HandleMethodNotAllowed = true
+	readRoute(router, "/healthz", func(c *gin.Context) {
+		if err := s.db.PingContext(c.Request.Context()); err != nil {
+			c.Status(http.StatusServiceUnavailable)
+			return
+		}
+		c.String(http.StatusOK, "OK")
+	})
+	router.POST("/auth/register", gin.WrapF(s.registerUser))
+	router.POST("/auth/login", gin.WrapF(s.login))
+	router.POST("/auth/logout", gin.WrapF(s.logout))
+	readRoute(router, "/repos", gin.WrapF(s.listRepos))
+
+	repo := router.Group("/repos/:repo", func(c *gin.Context) { s.ownedRepo(c, c.Param("repo")) })
+	readRoute(repo, "/encryption", s.inRepo(repository.getEncryption))
+	repo.PUT("/encryption", s.inRepo(repository.putEncryption))
+	repo.POST("/blocks/missing", s.inRepo(repository.queryMissing))
+	repo.PUT("/blocks/:id", s.inRepo(repository.putBlock))
+	readRoute(repo, "/blocks/:id", s.inRepo(repository.getBlock))
+	repo.POST("/versions", s.inRepo(repository.commitVersion))
+	readRoute(repo, "/versions", s.inRepo(repository.listVersions))
+	readRoute(repo, "/versions/:id", s.inRepo(repository.getVersion))
+	repo.DELETE("/versions/:id", s.inRepo(repository.deleteVersion))
+
+	// 未支持的仓库操作也要先鉴权，避免通过状态码探测其他仓库。
+	guard := func(c *gin.Context) {
+		if path, ok := strings.CutPrefix(c.Request.URL.Path, "/repos/"); ok {
+			id, _, _ := strings.Cut(path, "/")
+			s.ownedRepo(c, id)
+		}
+	}
+	router.NoMethod(guard)
+	router.NoRoute(guard)
+	return router
 }
 
 func newHTTPSServer(store *Store, addr string) *http.Server {
@@ -55,17 +78,11 @@ func main() {
 	cert := flag.String("cert", "certs/server.crt", "服务端证书链")
 	key := flag.String("key", "certs/server.key", "服务端证书私钥")
 	flag.Parse()
-	store, err := NewStore(*data)
-	if err != nil {
-		log.Fatal(err)
-	}
-	lock, err := prepareStorage(store.dir)
+	store, err := openStore(*data, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	err = newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key)
-	if lock != nil {
-		_ = lock.Close()
-	}
+	store.Close()
 	log.Fatal(err)
 }

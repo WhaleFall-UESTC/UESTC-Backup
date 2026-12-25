@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,8 +13,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 	"syscall"
+
+	"github.com/gin-gonic/gin"
 )
 
 var (
@@ -23,18 +25,20 @@ var (
 )
 
 type repository struct {
-	root     *os.Root
-	dir      string
-	versions *sync.Mutex
+	root    *os.Root
+	dir, id string
+	db      *sql.DB
 }
 
-func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("repo")
+func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		w, r := c.Writer, c.Request
+		name := c.Param("repo")
+		r.SetPathValue("id", c.Param("id"))
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
-			err = serve(repository{root, "repo-" + name, &s.versions}, w, r)
+			err = serve(repository{root: root, dir: "repo-" + name, id: name, db: s.db}, w, r)
 		}
 		var tooLarge *http.MaxBytesError
 		switch {
@@ -44,7 +48,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		case errors.Is(err, errInvalid), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, context.Canceled):
 			http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):
 			http.NotFound(w, r)
 		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 			http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
@@ -100,31 +104,44 @@ func publish(ctx context.Context, root *os.Root, path string, src io.Reader) err
 	return root.Link(tmp, path)
 }
 
-func (repo repository) getEncryption(w http.ResponseWriter, _ *http.Request) error {
-	return repo.download(w, filepath.Join(repo.dir, ".encryption"), "application/octet-stream")
-}
-
-// 两台客户端同时初始化时只有一份盐和口令校验值能生效
-func (repo repository) putEncryption(w http.ResponseWriter, r *http.Request) error {
-	// 参数丢失时不能对已有密文重新设口令，否则查缺会复用旧密钥加密的块
-	for _, dir := range []string{"blocks", "versions"} {
-		_, err := repo.root.Stat(filepath.Join(repo.dir, dir))
-		if err == nil {
-			http.Error(w, "repository not empty", http.StatusConflict)
-			return nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-	}
-	path := filepath.Join(repo.dir, ".encryption")
-	err := publish(r.Context(), repo.root, path, http.MaxBytesReader(w, r.Body, 4096))
-	if errors.Is(err, fs.ErrExist) {
-		http.Error(w, "already initialized", http.StatusConflict)
-		return nil
-	}
+func (repo repository) getEncryption(w http.ResponseWriter, r *http.Request) error {
+	var data []byte
+	err := repo.db.QueryRowContext(r.Context(), "SELECT encryption FROM accounts WHERE repo_id=$1 AND encryption IS NOT NULL", repo.id).Scan(&data)
 	if err != nil {
 		return err
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, err = w.Write(data)
+	return err
+}
+
+func (repo repository) putEncryption(w http.ResponseWriter, r *http.Request) error {
+	// 参数丢失时不能对已有密文重新设口令，否则查缺会复用旧密钥加密的块。
+	if _, err := repo.root.Stat(filepath.Join(repo.dir, "blocks")); err == nil {
+		http.Error(w, "repository not empty", http.StatusConflict)
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return errInvalid
+	}
+	result, err := repo.db.ExecContext(r.Context(), `UPDATE accounts SET encryption=$2 WHERE repo_id=$1 AND encryption IS NULL
+		AND NOT EXISTS (SELECT 1 FROM versions WHERE repo_id=$1)`, repo.id, data)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		http.Error(w, "already initialized", http.StatusConflict)
+		return nil
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil

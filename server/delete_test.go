@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -53,30 +51,13 @@ func TestRepositoryDeleteVersion(t *testing.T) {
 	s.request(t, "GET", "/blocks/"+old, nil, 200)
 	s.request(t, "GET", "/blocks/"+shared, nil, 200)
 	s.server.Close()
+	s.store.Close()
 	s = startServer(t, dir).login(t, "test")
 	s.request(t, "DELETE", path, nil, 204)
 	s.request(t, "GET", path, nil, 404)
 	s.request(t, "GET", "/versions/"+second, nil, 200)
 	s.request(t, "DELETE", "/versions/"+second, nil, 204)
 	s.checkJSON(t, "GET", "/versions", "", "[]")
-}
-
-func TestRepositoryDeleteRequiresMatchingRecord(t *testing.T) {
-	dir := t.TempDir()
-	s := startRepo(t, dir)
-	id, block := strings.Repeat("d", 32), strings.Repeat("e", 64)
-	s.request(t, "PUT", "/blocks/"+block, []byte("shared"), 204)
-	raw := putVersion(t, s, id, block)
-	path := filepath.Join(dir, "repo-"+s.id, "versions", id+".json")
-	bad := strings.Replace(string(raw), id, strings.Repeat("c", 32), 1)
-	if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
-		t.Fatal(err)
-	}
-	s.request(t, "DELETE", "/versions/"+id, nil, 500)
-	if got, err := os.ReadFile(path); err != nil || string(got) != bad {
-		t.Fatal("mismatched version was changed")
-	}
-	s.request(t, "GET", "/blocks/"+block, nil, 200)
 }
 
 func TestRepositoryConcurrentDeleteAndCommitRetry(t *testing.T) {

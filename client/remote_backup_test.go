@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +44,17 @@ type transferProbe struct {
 	lists, deletes               atomic.Int32
 }
 
+// JSON 里清单经过 base64 编码，须解码后再检查明文。
+func (p *transferProbe) checkManifest(r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var v repository.Version
+	if err != nil || json.Unmarshal(body, &v) != nil || len(v.Manifest) == 0 || hasPlaintext(v.Manifest, p.password) {
+		p.leaked.Store(true)
+	}
+}
+
 func (p *transferProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 在 TLS 终点检查请求行、请求头和内容，不把认证头写进测试日志
 	raw, err := httputil.DumpRequest(r, true)
@@ -59,6 +71,7 @@ func (p *transferProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(r.URL.Path, "/blocks/") && r.Method == "GET":
 		p.downloads.Add(1)
 	case strings.HasSuffix(r.URL.Path, "/versions") && r.Method == "POST":
+		p.checkManifest(r)
 		p.manifests.Add(1)
 		if status := p.commitFailure.Swap(0); status != 0 {
 			w.WriteHeader(int(status))
@@ -75,6 +88,10 @@ func (p *transferProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // 用真实服务端落盘，代理只统计请求并在指定的一次上传中途断流
 func startRemoteService(t *testing.T, data, password string) (*httptest.Server, *transferProbe) {
 	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set TEST_DATABASE_URL to a disposable PostgreSQL database")
+	}
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "server.exe")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", exe, ".")
@@ -101,6 +118,7 @@ func startRemoteService(t *testing.T, data, password string) (*httptest.Server, 
 	writeFixture(t, filepath.Join(dir, "server.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]}))
 	cmd := exec.CommandContext(t.Context(), exe, "-addr", addr, "-data", data, "-cert", "server.crt", "-key", "server.key")
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "DATABASE_URL="+dsn)
 	logs, err := os.Create(filepath.Join(data, "requests.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -314,12 +332,7 @@ func checkRemoteDisk(t *testing.T, dir, password string) {
 		if hasPlaintext(raw, password) {
 			return fmt.Errorf("plaintext leaked to server")
 		}
-		if filepath.Base(filepath.Dir(path)) == "versions" && filepath.Ext(path) == ".json" {
-			var v repository.Version
-			if json.Unmarshal(raw, &v) != nil || len(v.Manifest) == 0 || hasPlaintext(v.Manifest, password) {
-				return fmt.Errorf("invalid or plaintext manifest on server")
-			}
-		}
+
 		return nil
 	})
 	if err != nil {

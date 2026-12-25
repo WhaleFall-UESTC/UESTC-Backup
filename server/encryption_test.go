@@ -24,6 +24,7 @@ func TestRepositoryEncryptionMetadata(t *testing.T) {
 	owner.request(t, "PUT", path, []byte("replacement"), 409)
 	other.request(t, "GET", path, nil, 404)
 	api.server.Close()
+	api.store.Close()
 	owner = startServer(t, dir).login(t, "alice")
 	if got := owner.request(t, "GET", path, nil, 200); !bytes.Equal(got, data) {
 		t.Fatal("metadata changed after restart")

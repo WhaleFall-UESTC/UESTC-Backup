@@ -3,11 +3,11 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 )
 
 var testSecret = rand.Text()
@@ -72,11 +72,10 @@ func TestAccountLoginAndLogout(t *testing.T) {
 
 func TestAccountExpiredSession(t *testing.T) {
 	s := startRepo(t, t.TempDir())
-	s.store.mu.Lock()
-	record := s.store.sessions[s.token]
-	record.expires = time.Now().Add(-time.Second)
-	s.store.sessions[s.token] = record
-	s.store.mu.Unlock()
+	digest := sha256.Sum256([]byte(s.token))
+	if _, err := s.store.db.Exec("UPDATE sessions SET expires_at=now() WHERE token_hash=$1", digest[:]); err != nil {
+		t.Fatal(err)
+	}
 	checkDenied(t, s, strings.Repeat("a", 64), strings.Repeat("b", 32), 401)
 	s.base = s.origin
 	s.request(t, "GET", "/repos", nil, 401)
@@ -114,6 +113,7 @@ func TestAccountRepositoryIsolation(t *testing.T) {
 	api := startServer(t, dir)
 	checkAccountIsolation(t, api, func() testRepo {
 		api.server.Close()
+		api.store.Close()
 		return startServer(t, dir)
 	})
 }

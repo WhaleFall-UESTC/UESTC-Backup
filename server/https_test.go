@@ -23,10 +23,7 @@ var (
 )
 
 func TestHTTPS(t *testing.T) {
-	store, err := NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testStore(t, t.TempDir())
 	srv := newHTTPSServer(store, "127.0.0.1:0")
 	if srv.TLSConfig == nil || srv.TLSConfig.MinVersion != tls.VersionTLS13 {
 		t.Fatal("server must require TLS 1.3")

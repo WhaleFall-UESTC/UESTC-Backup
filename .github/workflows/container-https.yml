@@ -34,6 +34,18 @@ jobs:
         working-directory: client
         shell: powershell
         run: |
+          $pg = (Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\pg_ctl.exe" | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
+          if (!$pg) { throw 'PostgreSQL not installed' }
+          $data = "$env:RUNNER_TEMP\backup-pg"
+          $password = [guid]::NewGuid().ToString('N')
+          $pwfile = "$env:RUNNER_TEMP\pgpass.txt"
+          [IO.File]::WriteAllText($pwfile, $password)
+          & "$pg\initdb.exe" -D $data -U postgres -A scram-sha-256 --pwfile=$pwfile -E UTF8 --no-locale
+          if ($LASTEXITCODE) { throw 'initdb failed' }
+          Remove-Item $pwfile
+          & "$pg\pg_ctl.exe" -D $data -l "$data\postgres.log" -o "-h 127.0.0.1 -p 55490" -w start
+          if ($LASTEXITCODE) { throw 'PostgreSQL startup failed' }
+          $env:TEST_DATABASE_URL = "postgresql://postgres:$password@127.0.0.1:55490/postgres?sslmode=disable"
           # 只使用本次运行新建的随机测试凭据
           $vault = [Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]::new()
           $name = "UESTC-Backup-Test-$([guid]::NewGuid())"
@@ -46,7 +58,12 @@ jobs:
           } finally {
             $vault.Remove($entry)
           }
-          $stale | ..\server\check-recovery.exe '-test.run=^TestRemoteBackupFaults$' '-test.v' '-stale-credential-stdin' '-test.timeout=3m'
+          try {
+            $stale | ..\server\check-recovery.exe '-test.run=^TestRemoteBackupFaults$' '-test.v' '-stale-credential-stdin' '-test.timeout=3m'
+            if ($LASTEXITCODE) { throw 'Remote fault test failed' }
+          } finally {
+            & "$pg\pg_ctl.exe" -D $data -m fast -w stop
+          }
       - name: Download Ubuntu root filesystem
         run: |
           $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'

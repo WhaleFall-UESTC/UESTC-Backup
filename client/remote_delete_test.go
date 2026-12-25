@@ -15,12 +15,12 @@ import (
 )
 
 func TestRemoteDeleteAndRetention(t *testing.T) {
+	login, pass := rand.Text(), rand.Text()
+	srv, probe := startRemoteService(t, t.TempDir(), pass)
 	cfg := t.TempDir()
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, cfg)
 	}
-	login, pass := rand.Text(), rand.Text()
-	srv, probe := startRemoteService(t, t.TempDir(), pass)
 	registerRemoteAccount(t, srv.Client(), srv.URL, "alice", login)
 	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	app := &App{ctx: t.Context()}

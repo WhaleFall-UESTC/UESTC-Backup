@@ -25,10 +25,7 @@ type testRepo struct {
 
 func startServer(t *testing.T, dir string) testRepo {
 	t.Helper()
-	store, err := NewStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := testStore(t, dir)
 	srv := httptest.NewServer(newRouter(store))
 	t.Cleanup(srv.Close)
 	return testRepo{server: srv, client: srv.Client(), origin: srv.URL, base: srv.URL, store: store}
@@ -150,6 +147,7 @@ func TestRepositoryFirstVersion(t *testing.T) {
 	retry := strings.Replace(version, fmt.Sprintf("%q,%q", a, b), fmt.Sprintf("%q,%q,%q", b, a, b), 1)
 	s.request(t, "POST", "/versions", []byte(retry), 204)
 	s.server.Close()
+	s.store.Close()
 
 	s = startServer(t, dir).login(t, "test")
 	s.checkJSON(t, "GET", "/versions", "", "["+info+"]")

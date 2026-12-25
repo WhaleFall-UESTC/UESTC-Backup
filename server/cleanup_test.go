@@ -5,25 +5,12 @@ package main
 import (
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func claimData(t *testing.T, dir string) *os.File {
-	t.Helper()
-	lock, err := prepareStorage(dir)
-	if err != nil || lock == nil {
-		t.Fatalf("prepareStorage() = %v, %v, want exclusive access", lock, err)
-	}
-	t.Cleanup(func() { _ = lock.Close() })
-	return lock
-}
-
 func TestRepositoryDelayedCleanup(t *testing.T) {
 	dir := t.TempDir()
-	lock := claimData(t, dir)
 	s := startRepo(t, dir)
 	shared, old, reused, inFlight := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64), strings.Repeat("4", 64)
 	for _, id := range []string{shared, old, reused} {
@@ -55,7 +42,7 @@ func TestRepositoryDelayedCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.request(t, "DELETE", "/versions/"+first, nil, 204)
-	if other, err := prepareStorage(dir); err == nil {
+	if other, err := lockStorage(dir); err == nil {
 		if other != nil {
 			_ = other.Close()
 		}
@@ -71,11 +58,8 @@ func TestRepositoryDelayedCleanup(t *testing.T) {
 	}
 	putVersion(t, s, strings.Repeat("c", 32), reused, inFlight)
 	s.server.Close()
-	if err := lock.Close(); err != nil {
-		t.Fatal(err)
-	}
+	s.store.Close()
 
-	claimData(t, dir)
 	s = startServer(t, dir).login(t, "test")
 	s.request(t, "GET", "/blocks/"+old, nil, 404)
 	for _, id := range []string{shared, reused, inFlight} {
@@ -83,22 +67,4 @@ func TestRepositoryDelayedCleanup(t *testing.T) {
 	}
 	s.request(t, "DELETE", "/versions/"+first, nil, 204)
 	s.request(t, "GET", "/versions/"+first, nil, 404)
-}
-
-func TestRepositoryCleanupKeepsUncertainReferences(t *testing.T) {
-	dir := t.TempDir()
-	s := startRepo(t, dir)
-	id, block := strings.Repeat("d", 32), strings.Repeat("8", 64)
-	s.request(t, "PUT", "/blocks/"+block, []byte("data"), 204)
-	putVersion(t, s, id, block)
-	s.request(t, "DELETE", "/versions/"+id, nil, 204)
-	s.server.Close()
-	path := filepath.Join(dir, "repo-"+s.id, "versions", strings.Repeat("b", 32)+".json")
-	if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	claimData(t, dir)
-	if data, err := os.ReadFile(filepath.Join(dir, "repo-"+s.id, "blocks", block)); err != nil || string(data) != "data" {
-		t.Fatal("uncertain block was removed")
-	}
 }

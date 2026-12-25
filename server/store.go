@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,15 +22,15 @@ type Meta struct {
 }
 
 type Store struct {
-	mu       sync.Mutex
-	versions sync.Mutex
-	dir      string
-	metas    []Meta
-	sessions map[string]session
+	mu    sync.Mutex
+	db    *sql.DB
+	lock  *os.File
+	dir   string
+	metas []Meta
 }
 
 func NewStore(dir string) (*Store, error) {
-	s := &Store{dir: dir, sessions: make(map[string]session)}
+	s := &Store{dir: dir}
 	if err := os.MkdirAll(filepath.Join(dir, "blobs"), 0o755); err != nil {
 		return nil, err
 	}
