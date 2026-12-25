@@ -65,6 +65,11 @@ func (r *Remote) request(ctx context.Context, method, path string, body io.Reade
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		return nil, errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+	case http.StatusMethodNotAllowed:
+		if method == http.MethodDelete {
+			return nil, errors.New("当前服务端不支持删除版本，请更新服务端")
+		}
+		return nil, errors.New("服务端不支持此操作")
 	case http.StatusNotFound:
 		return nil, fs.ErrNotExist
 	case http.StatusConflict:
@@ -192,12 +197,24 @@ func (r *Remote) ListVersions(ctx context.Context) ([]VersionInfo, error) {
 	if list == nil {
 		return nil, errs.ErrCorrupted
 	}
+	seen := make(map[VersionID]bool, len(list))
 	for _, info := range list {
-		if !validID(string(info.ID), 32) || info.CreatedAt.IsZero() {
+		if !validID(string(info.ID), 32) || info.CreatedAt.IsZero() || seen[info.ID] {
 			return nil, errs.ErrCorrupted
 		}
+		seen[info.ID] = true
 	}
+	sortVersions(list)
 	return list, nil
+}
+
+// DeleteVersion 只向当前仓库提交指定的版本 ID
+func (r *Remote) DeleteVersion(ctx context.Context, id VersionID) error {
+	if err := ValidateVersionID(id); err != nil {
+		return err
+	}
+	_, err := r.request(ctx, http.MethodDelete, "/versions/"+string(id), nil, http.StatusNoContent)
+	return err
 }
 
 // ReadVersion 防止其他版本的有效清单被当成所选版本

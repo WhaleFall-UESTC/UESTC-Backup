@@ -59,12 +59,15 @@ function announce(s: Snapshot) {
     notify('warn', `${kind}完成，有跳过`, `${subject}跳过了 ${r.skipped} 个文件。`, r.skips)
   } else if (r.code !== 0) {
     notify('fail', `${kind}失败`, `${subject}：${r.message}`)
+  } else if (r.retention_warning) {
+    notify('warn', '备份完成，清理未完成', `${subject}已删除 ${r.expired_versions ?? 0} 版。${r.retention_warning}`)
   } else if (r.message) {
     notify('warn', `${kind}完成，但记录未保存`, r.message)
   } else {
     const title = s.kind === 'backup' ? '备份完成' : s.kind === 'verify' ? '校验通过' : '还原完成'
     const upload = r.uploaded_manifests ? `上传 ${r.uploaded_blocks ?? 0} 个数据块、${r.uploaded_manifests} 份版本清单。` : ''
-    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}`)
+    const expired = r.expired_versions ? `已删除 ${r.expired_versions} 个到期版本。` : ''
+    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}${expired}`)
   }
 }
 

@@ -3,6 +3,7 @@
 import {tasks} from '../models';
 import {main} from '../models';
 import {manager} from '../models';
+import {repository} from '../models';
 
 export function AddTask(arg1:tasks.Task):Promise<main.Reply>;
 
@@ -47,6 +48,8 @@ export function OpenRemoteRepository(arg1:string):Promise<main.RepositoryReply>;
 export function PickArchive(arg1:string):Promise<string>;
 
 export function PickFolder(arg1:string):Promise<string>;
+
+export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<main.RepositoryReply>;
 
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 

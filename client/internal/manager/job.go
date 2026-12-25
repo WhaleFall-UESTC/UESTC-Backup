@@ -49,8 +49,10 @@ type Result struct {
 	Message     string        `json:"message"`
 	Duration    time.Duration `json:"duration"`
 
-	UploadedBlocks    int `json:"uploaded_blocks,omitempty"`
-	UploadedManifests int `json:"uploaded_manifests,omitempty"`
+	UploadedBlocks    int    `json:"uploaded_blocks,omitempty"`
+	UploadedManifests int    `json:"uploaded_manifests,omitempty"`
+	ExpiredVersions   int    `json:"expired_versions,omitempty"`
+	RetentionWarning  string `json:"retention_warning,omitempty"`
 }
 
 // Snapshot 是作业在某一刻的完整状态，事件和查询发的都是它

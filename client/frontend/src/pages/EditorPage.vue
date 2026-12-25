@@ -6,8 +6,10 @@ import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
-import { targetKind, targetLabels, type TargetKind } from '../task-target'
+import { retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
+import { tasks as taskModels } from '../../wailsjs/go/models'
 import RemoteTarget from '../components/RemoteTarget.vue'
+import RetentionOptions from '../components/RetentionOptions.vue'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -32,6 +34,9 @@ const destFile = ref('')
 const kind = ref<TargetKind>('archive')
 const localDir = ref('')
 const remoteTarget = ref('')
+const mode = ref('all')
+const amount = ref<number | ''>('')
+const retention = computed(() => kind.value === 'archive' ? { mode: '', value: 0 } : retentionPolicy(mode.value, amount.value))
 const remotePicker = ref<InstanceType<typeof RemoteTarget>>()
 const targetDir = computed({
   get: () => kind.value === 'local_repository' ? localDir.value : destDir.value,
@@ -114,6 +119,7 @@ function setError(key: string, msg: string): false {
 
 // 本地仓库在切换页签时做交叉校验，单文件归档在预览时校验
 function validate(key: TabKey, cross = true): boolean {
+  if (key === 'options') return retention.value !== null
   const src = source.value.trim()
   const dst = dest.value
   const inSource = kind.value === 'local_repository' && src && dst && localInside(dst, src)
@@ -156,7 +162,7 @@ async function save() {
     validate(tabs[bad].key)
     return
   }
-  const t: Task = {
+  const t = new taskModels.Task({
     id: editing.value?.id ?? '',
     name: name.value.trim(),
     source: source.value.trim(),
@@ -164,7 +170,8 @@ async function save() {
     target_kind: kind.value,
     algorithm: algo.value,
     encrypted: encrypted.value,
-  }
+    retention: retention.value,
+  })
   try {
     if (editing.value) await api.saveTask(editing.value.name, t)
     else await api.addTask(t)
@@ -234,6 +241,8 @@ onMounted(async () => {
   encrypted.value = t.encrypted
   source.value = t.source
   kind.value = targetKind(t)
+  mode.value = t.retention?.mode || 'all'
+  amount.value = t.retention?.value || ''
   if (kind.value === 'local_repository') {
     localDir.value = t.destination
     return
@@ -418,7 +427,8 @@ onMounted(async () => {
         <h2 class="page-title">选项</h2>
         <div class="card panel">
           <div class="panel-title">保留策略</div>
-          <p class="hint">保留策略还没有做。<template v-if="kind === 'archive'">每次备份都会覆盖同一份归档。</template></p>
+          <p v-if="kind === 'archive'" class="hint">每次备份都会覆盖同一份归档。</p>
+          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" :path="dest" :remote="kind === 'remote_repository'" />
         </div>
       </section>
     </form>

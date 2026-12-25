@@ -1,5 +1,5 @@
 import * as app from '../../wailsjs/go/main/App'
-import type { main, manager, tasks } from '../../wailsjs/go/models'
+import type { main, manager, repository, tasks } from '../../wailsjs/go/models'
 
 // errs 的类别码，数值后端定死了，前端只拿来区分情况，不去匹配错误文字
 export const ErrCode = {
@@ -17,6 +17,7 @@ export const ErrCode = {
 } as const
 
 export type Task = tasks.Task
+export type VersionInfo = repository.VersionInfo
 export type RepositoryRestoreOptions = manager.RepositoryRestoreOptions
 export type Snapshot = manager.Snapshot
 export type JobResult = manager.Result
@@ -109,6 +110,12 @@ export async function openRemoteRepository(target: string): Promise<main.Reposit
   const r = await app.OpenRemoteRepository(target)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r
+}
+
+export async function previewRetention(path: string, policy: repository.Retention) {
+  const r = await app.PreviewRetention(path, policy)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.versions ?? []
 }
 
 export async function loginRemote(address: string, username: string, password: string, certificate: string) {

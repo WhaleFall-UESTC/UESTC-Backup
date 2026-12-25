@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"time"
 
 	"client/internal/backup"
 	"client/internal/errs"
@@ -38,8 +39,21 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 			result.Files = last.DoneFiles
 			result.Bytes = last.DoneBytes
 		}
+		result.applyRetention(ctx, store, t.Retention, password, err)
 		return result, err
 	})
+}
+
+// 主动排除不算漏读，清理失败也不改变已经提交的备份结果
+func (r *Result) applyRetention(ctx context.Context, store repository.EncryptedStore, policy repository.Retention, password string, backupErr error) {
+	if backupErr != nil || ctx.Err() != nil || r.Code != 0 || r.Skipped != 0 || len(r.Skips) != 0 || policy.Value == 0 {
+		return
+	}
+	n, err := backup.ApplyRetention(ctx, store, policy, password, time.Now())
+	r.ExpiredVersions = n
+	if err != nil {
+		r.RetentionWarning = err.Error()
+	}
 }
 
 // RepositoryRestoreOptions 指定仓库还原的目标、冲突策略和选择范围
