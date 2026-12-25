@@ -64,8 +64,8 @@ type RepositoryRestoreOptions struct {
 	Only     []string `json:"only"`
 }
 
-// DeleteRepositoryVersion 删除本地仓库中的指定版本
-func DeleteRepositoryVersion(path string, id repository.VersionID, password string) (backup.RepositoryDeleteResult, error) {
+// DeleteRepositoryVersion 删除选定仓库的版本，作业运行时拒绝手动删除
+func (s *RemoteSession) DeleteRepositoryVersion(path string, id repository.VersionID, password string) (backup.RepositoryDeleteResult, error) {
 	if path == "" || password == "" {
 		return backup.RepositoryDeleteResult{}, errs.ErrInvalidArgument
 	}
@@ -74,11 +74,11 @@ func DeleteRepositoryVersion(path string, id repository.VersionID, password stri
 	if err := runningJobError(); err != nil {
 		return backup.RepositoryDeleteResult{}, err
 	}
-	local, err := repository.OpenLocal(path)
+	store, err := s.openRepository(path)
 	if err != nil {
 		return backup.RepositoryDeleteResult{}, err
 	}
-	return backup.DeleteRepositoryVersion(context.Background(), local, id, password)
+	return backup.DeleteRepositoryVersion(context.Background(), store, id, password)
 }
 
 // BrowseRepository 读取指定版本的文件清单

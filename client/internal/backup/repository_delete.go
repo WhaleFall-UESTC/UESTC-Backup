@@ -18,23 +18,23 @@ type RepositoryDeleteResult struct {
 }
 
 // DeleteRepositoryVersion 删除选定版本，只回收已确认没有其他引用的块
-func DeleteRepositoryVersion(ctx context.Context, local *repository.Local, id repository.VersionID, password string) (RepositoryDeleteResult, error) {
+func DeleteRepositoryVersion(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, password string) (RepositoryDeleteResult, error) {
 	if err := repository.ValidateVersionID(id); err != nil {
 		return RepositoryDeleteResult{}, err
 	}
-	lock, err := local.LockOperation(ctx)
+	release, err := lockRepository(ctx, store)
 	if err != nil {
 		return RepositoryDeleteResult{}, err
 	}
-	defer func() { _ = lock.Close() }()
-	target, err := local.ReadVersion(ctx, id)
+	defer release()
+	target, err := store.ReadVersion(ctx, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return RepositoryDeleteResult{}, errs.Newf(errs.InvalidArgument, "所选版本已不存在，请刷新仓库")
 	}
 	if err != nil {
 		return RepositoryDeleteResult{}, err
 	}
-	codec, err := local.Unlock(ctx, password, false)
+	codec, err := store.Unlock(ctx, password, false)
 	if err != nil {
 		return RepositoryDeleteResult{}, err
 	}
@@ -42,6 +42,21 @@ func DeleteRepositoryVersion(ctx context.Context, local *repository.Local, id re
 		return RepositoryDeleteResult{}, err
 	}
 
+	switch repo := store.(type) {
+	case *repository.Remote:
+		if err := repo.DeleteVersion(ctx, id); err != nil {
+			return RepositoryDeleteResult{}, err
+		}
+		return RepositoryDeleteResult{ID: id}, nil
+	case *repository.Local:
+		return deleteLocalVersion(ctx, repo, codec, target)
+	default:
+		return RepositoryDeleteResult{}, errs.ErrInvalidArgument
+	}
+}
+
+func deleteLocalVersion(ctx context.Context, local *repository.Local, codec *repository.Codec, target repository.Version) (RepositoryDeleteResult, error) {
+	id := target.Info.ID
 	blocks, scanErr := unreferencedBlocks(ctx, local, codec, deletionSet{id: target.BlockIDs})
 	result := RepositoryDeleteResult{ID: id}
 	if scanErr != nil {

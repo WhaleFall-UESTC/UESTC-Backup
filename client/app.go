@@ -298,9 +298,9 @@ func (a *App) BrowseArchive(archive, password string) RecordsReply {
 	return recordsReply(manager.BrowseArchive(archive, password))
 }
 
-// DeleteRepositoryVersion 删除本地仓库中的指定版本
+// DeleteRepositoryVersion 删除指定仓库版本，远端操作使用当前登录会话
 func (a *App) DeleteRepositoryVersion(path, versionID, password string) RepositoryDeleteReply {
-	result, err := manager.DeleteRepositoryVersion(path, repository.VersionID(versionID), password)
+	result, err := a.remote.DeleteRepositoryVersion(path, repository.VersionID(versionID), password)
 	return RepositoryDeleteReply{Reply: reply(err), ID: result.ID, Warning: result.Warning}
 }
 
