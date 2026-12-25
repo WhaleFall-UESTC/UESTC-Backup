@@ -16,7 +16,6 @@ import (
 	"testing"
 
 	"client/internal/errs"
-	"client/internal/manager"
 	"client/internal/tasks"
 )
 
@@ -82,17 +81,23 @@ func TestRemoteTarget(t *testing.T) {
 	if bad.Code == 0 || app.ListRemoteRepositories().Code == 0 {
 		t.Fatal("failed login retained the old session")
 	}
-	checkSavedRemoteTarget(t, task, password, token, logs.String()+fmt.Sprint(got, bad))
+	checkReopenedRemote(t, srv.URL, cert, task, password, token, logs.String()+fmt.Sprint(got, bad))
 }
 
-func checkSavedRemoteTarget(t *testing.T, task tasks.Task, password, token, output string) {
+func checkReopenedRemote(t *testing.T, url, cert string, task tasks.Task, password, token, output string) {
 	t.Helper()
 	reopened := &App{ctx: t.Context()}
+	if r := reopened.ListTasks(); r.Code != 0 || len(r.Tasks) != 0 {
+		t.Fatalf("guest ListTasks() = %+v, want empty", r)
+	}
+	if r := reopened.loginTest(url, "alice", password, cert); r.Code != 0 {
+		t.Fatal(r.Message)
+	}
 	list := reopened.ListTasks()
 	if list.Code != 0 || len(list.Tasks) != 1 || list.Tasks[0].Destination != task.Destination || list.Tasks[0].TargetKind != tasks.TargetRemote {
 		t.Fatalf("ListTasks() = %+v, want saved remote target", list)
 	}
-	path, err := manager.TasksPath()
+	path, err := reopened.remote.Workspace().TasksPath()
 	if err != nil {
 		t.Fatal(err)
 	}

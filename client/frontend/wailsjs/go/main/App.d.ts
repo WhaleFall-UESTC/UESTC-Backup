@@ -20,6 +20,8 @@ export function DeleteRepositoryVersion(arg1:string,arg2:string,arg3:string):Pro
 
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
+export function GetAccount():Promise<main.RemoteReply>;
+
 export function GetAppInfo():Promise<main.AppInfoReply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;

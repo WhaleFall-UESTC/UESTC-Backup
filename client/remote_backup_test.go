@@ -246,7 +246,7 @@ func checkRemotePartialBackup(t *testing.T, app *App, src, password string) {
 		r.UploadedBlocks != 1 || r.UploadedManifests != 1 {
 		t.Fatalf("remote backup = %+v, result = %+v, want one saved file and one skip", s, r)
 	}
-	runs, err := manager.ListHistory()
+	runs, err := app.remote.Workspace().ListHistory()
 	if err != nil || len(runs) == 0 || runs[0].State != s.State || runs[0].Code != r.Code ||
 		runs[0].Skipped != r.Skipped || len(runs[0].Skips) != 1 || runs[0].Skips[0] != r.Skips[0] {
 		t.Fatalf("history = %+v, %v, want remote backup result %+v", runs, err, r)

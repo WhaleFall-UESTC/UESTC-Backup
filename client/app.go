@@ -39,12 +39,17 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.scheduler = manager.NewScheduler(&a.remote)
+	a.remote.OnExpired = func(target string) { runtime.EventsEmit(a.ctx, "account:expired", target) }
 	a.unsubJob = manager.Subscribe(func(s manager.Snapshot) {
+		w := a.remote.Workspace()
+		if !w.Owns(s) {
+			return
+		}
 		name := "job:progress"
 		if s.State != manager.StateRunning {
 			name = "job:finished"
 		}
-		runtime.EventsEmit(a.ctx, name, s)
+		runtime.EventsEmit(a.ctx, name, s, w.Target())
 	})
 	a.startScheduler()
 }
@@ -140,7 +145,7 @@ func reply(err error) Reply {
 
 // ListHistory 读出最近 200 条运行记录，最新的在最前面
 func (a *App) ListHistory() HistoryReply {
-	list, err := manager.ListHistory()
+	list, err := a.remote.Workspace().ListHistory()
 	if err != nil {
 		return HistoryReply{Reply: reply(err)}
 	}
@@ -156,11 +161,12 @@ func (a *App) GetSettings() SettingsReply {
 	if err != nil {
 		return SettingsReply{Reply: reply(err)}
 	}
-	tasksPath, err := manager.TasksPath()
+	w := a.remote.Workspace()
+	tasksPath, err := w.TasksPath()
 	if err != nil {
 		return SettingsReply{Reply: reply(err)}
 	}
-	historyPath, err := manager.HistoryPath()
+	historyPath, err := w.HistoryPath()
 	if err != nil {
 		return SettingsReply{Reply: reply(err)}
 	}
@@ -183,23 +189,25 @@ func (a *App) GetAppInfo() AppInfoReply {
 
 // AddTask 新增一条任务，名字重复或校验不过时报错
 func (a *App) AddTask(task tasks.Task) Reply {
-	if err := a.checkRemoteTarget(task); err != nil {
+	w, err := a.remote.TaskWorkspace(a.ctx, task)
+	if err != nil {
 		return reply(err)
 	}
-	return reply(manager.AddTask(task))
+	return reply(w.AddTask(task))
 }
 
 // SaveTask 把名为 name 的任务换成 task，换名字、换路径都会重新校验
 func (a *App) SaveTask(name string, task tasks.Task) Reply {
-	if err := a.checkRemoteTarget(task); err != nil {
+	w, err := a.remote.TaskWorkspace(a.ctx, task)
+	if err != nil {
 		return reply(err)
 	}
-	return reply(manager.SaveTask(name, task))
+	return reply(w.SaveTask(name, task))
 }
 
 // DeleteTask 删掉一条任务；removeArchive 为真时同时删除归档
 func (a *App) DeleteTask(name string, removeArchive bool) Reply {
-	return reply(manager.DeleteTask(name, removeArchive))
+	return reply(a.remote.Workspace().DeleteTask(name, removeArchive))
 }
 
 // StartBackup 起一个备份作业，成功时带作业号，进度和结果看事件
@@ -212,7 +220,7 @@ func (a *App) StartBackup(name, password string) JobReply {
 
 // StartVerify 起一个校验作业，成功时带作业号
 func (a *App) StartVerify(archive, password string) JobReply {
-	return startJob(manager.StartVerify(archive, password))
+	return startJob(a.remote.Workspace().StartVerify(archive, password))
 }
 
 // StartRepositoryRestore 起一个仓库还原作业
@@ -228,17 +236,17 @@ func (a *App) StartRepositoryVerify(path, versionID, password string) JobReply {
 // StartRestore 起一个还原作业，only 为空时还原整份归档。conflict 取 backup.Conflict 的值：
 // 0 目标非空就拒绝，1 覆盖，2 跳过，3 另存新名字
 func (a *App) StartRestore(archive, dst, password string, conflict int, only []string) JobReply {
-	return startJob(manager.StartRestore(archive, dst, password, backup.Conflict(conflict), only))
+	return startJob(a.remote.Workspace().StartRestore(archive, dst, password, backup.Conflict(conflict), only))
 }
 
 // CancelJob 请作业停下来
 func (a *App) CancelJob(id string) Reply {
-	return reply(manager.Cancel(id))
+	return reply(a.remote.Workspace().Cancel(id))
 }
 
-// GetJobs 返回全部作业的快照，界面重载后恢复用
+// GetJobs 返回当前账号或游客的作业快照，界面重载后恢复用
 func (a *App) GetJobs() []manager.Snapshot {
-	return manager.Snapshots()
+	return a.remote.Workspace().Snapshots()
 }
 
 // OpenLocalRepository 从指定目录读取已提交的版本

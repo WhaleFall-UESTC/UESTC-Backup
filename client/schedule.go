@@ -38,9 +38,9 @@ type TasksReply struct {
 	LockedSchedules []string     `json:"locked_schedules"`
 }
 
-// ListTasks 读出全部任务；还没有任务文件时是空列表，不让 null 到前端
+// ListTasks 读出当前账号或游客的任务；还没有任务文件时是空列表，不让 null 到前端
 func (a *App) ListTasks() TasksReply {
-	list, err := manager.ListTasks()
+	list, err := a.remote.Workspace().ListTasks()
 	if err != nil {
 		return TasksReply{Reply: reply(err)}
 	}
