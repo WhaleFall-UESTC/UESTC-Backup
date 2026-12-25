@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sync"
+	"syscall"
 )
 
 var (
@@ -45,6 +46,8 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 			http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)
 		case errors.Is(err, fs.ErrNotExist):
 			http.NotFound(w, r)
+		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+			http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
 		default:
 			http.Error(w, "repository unavailable", http.StatusInternalServerError)
 		}
