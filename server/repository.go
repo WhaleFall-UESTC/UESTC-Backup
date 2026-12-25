@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 )
 
 var (
@@ -21,8 +22,9 @@ var (
 )
 
 type repository struct {
-	root *os.Root
-	dir  string
+	root     *os.Root
+	dir      string
+	versions *sync.Mutex
 }
 
 func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) http.HandlerFunc {
@@ -31,7 +33,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
-			err = serve(repository{root, "repo-" + name}, w, r)
+			err = serve(repository{root, "repo-" + name, &s.versions}, w, r)
 		}
 		var tooLarge *http.MaxBytesError
 		switch {

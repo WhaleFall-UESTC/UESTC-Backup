@@ -34,6 +34,7 @@ func repositoryRoutes(s *Store) *http.ServeMux {
 	mux.HandleFunc("POST /repos/{repo}/versions", s.inRepo(repository.commitVersion))
 	mux.HandleFunc("GET /repos/{repo}/versions", s.inRepo(repository.listVersions))
 	mux.HandleFunc("GET /repos/{repo}/versions/{id}", s.inRepo(repository.getVersion))
+	mux.HandleFunc("DELETE /repos/{repo}/versions/{id}", s.inRepo(repository.deleteVersion))
 
 	return mux
 }
