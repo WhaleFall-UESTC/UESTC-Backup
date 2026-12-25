@@ -46,7 +46,7 @@ jobs:
           } finally {
             $vault.Remove($entry)
           }
-          $stale | ..\server\check-recovery.exe -test.run '^TestRemoteBackupFaults$' -test.v -stale-credential-stdin -test.timeout 3m
+          $stale | ..\server\check-recovery.exe '-test.run=^TestRemoteBackupFaults$' '-test.v' '-stale-credential-stdin' '-test.timeout=3m'
       - name: Download Ubuntu root filesystem
         run: |
           $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
