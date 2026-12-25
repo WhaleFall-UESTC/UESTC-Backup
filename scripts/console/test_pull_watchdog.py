@@ -100,6 +100,15 @@ class PullWatchdogTest(unittest.TestCase):
             self.pull("ingest", stall_seconds=1, max_seconds=2)
         self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite growing ingest")
 
+    def test_source_repo_with_at_sign_is_accepted(self):
+        config = self.globals["CONFIG"]
+        config.write_text(json.dumps({
+            "compose_file": str(config.parent / "compose.yaml"), "project": "proj", "service": "srv",
+            "source_repo": "git@github.com:org/repo.git",
+        }), encoding="utf-8")
+        compose = self.globals["Compose"]()
+        self.assertEqual(compose.source_repo, "git@github.com:org/repo.git")
+
     def test_ingest_metric_survives_layer_commit(self):
         ingest_total = self.globals["ingest_total"]
         seen = {}
