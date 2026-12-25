@@ -81,6 +81,7 @@ var (
 
 // job 是一个作业的可变状态，读写都在 jobsMu 之内
 type job struct {
+	trigger string
 	id      string
 	kind    string
 	taskID  string
@@ -109,54 +110,6 @@ func (j *job) snapshotValue() Snapshot {
 		TotalBytes: j.prog.TotalBytes,
 		Result:     j.result,
 	}
-}
-
-// taskAlgorithms 把任务文件里的算法名换成引擎的枚举
-var taskAlgorithms = map[string]backup.Algorithm{
-	"none":    backup.AlgorithmNone,
-	"lz77":    backup.AlgorithmLZ77,
-	"huffman": backup.AlgorithmHuffman,
-}
-
-// StartBackup 起备份作业并返回作业号；任务不存在、校验不过或加密任务没给口令时当场报错
-func StartBackup(name, password string) (string, error) {
-	return (&RemoteSession{}).StartBackup(name, password)
-}
-
-// StartBackup 使用当前客户端的登录状态运行任务
-func (s *RemoteSession) StartBackup(name, password string) (string, error) {
-	list, err := ListTasks()
-	if err != nil {
-		return "", err
-	}
-	i := tasks.Find(list, name)
-	if i < 0 {
-		return "", errs.Newf(errs.InvalidArgument, "task %q not found", name)
-	}
-	t := list[i]
-	algo, ok := taskAlgorithms[t.Algorithm]
-	if !ok {
-		return "", errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
-	}
-	if t.TargetKind == tasks.TargetLocal || t.TargetKind == tasks.TargetRemote {
-		return s.startRepositoryBackup(t, algo, password)
-	}
-	if _, _, err := SplitArchivePath(t.Destination); err != nil {
-		return "", err
-	}
-	if t.Encrypted && password == "" {
-		return "", errs.Newf(errs.InvalidArgument, "task %q is encrypted, password is required", t.Name)
-	}
-	if err := tasks.Validate(t); err != nil {
-		return "", err
-	}
-	// 归档加没加密跟着任务标记走，没标记的任务不给口令，密文归档不会被悄悄换成明文
-	if !t.Encrypted {
-		password = ""
-	}
-	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		return runBackup(ctx, t, algo, password, emit)
-	})
 }
 
 // runBackup 扫描源目录并打包，扫描和打包跳过的节点都记进结果，和命令行退 9 用的是同一份。
@@ -241,6 +194,8 @@ func runVerify(ctx context.Context, archive, password string, emit func(backup.P
 
 // jobSpec 是作业的来源信息，备份带任务 ID 和名字，校验和还原带归档路径
 type jobSpec struct {
+	trigger string
+	claim   func() error
 	kind    string
 	taskID  string
 	task    string

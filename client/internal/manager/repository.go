@@ -11,7 +11,7 @@ import (
 	"client/internal/tasks"
 )
 
-func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string) (string, error) {
+func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string, spec jobSpec, onResult func(tasks.Task, error)) (string, error) {
 	if password == "" {
 		return "", errs.Wrap(errors.New("请输入仓库口令解锁备份"), errs.InvalidArgument)
 	}
@@ -23,19 +23,19 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 		store, err = repository.OpenLocal(t.Destination)
 	}
 	if err != nil {
-		return "", err
+		return rejectBackup(spec, err)
 	}
-	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(spec, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		var last backup.Progress
 		excluded, skips, err := backup.PackRepository(ctx, store, t.Source, t.Filter, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
 			last = p
 			emit(p)
 		}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips), Excluded: excluded}
+		if errors.Is(err, errs.ErrWrongPassword) {
+			err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
+		}
 		if remote, ok := store.(*repository.Remote); ok {
-			if errors.Is(err, errs.ErrWrongPassword) {
-				err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
-			}
 			result.UploadedBlocks = remote.UploadedBlocks
 			result.UploadedManifests = remote.UploadedManifests
 		}
@@ -44,6 +44,9 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 			result.Bytes = last.DoneBytes
 		}
 		result.applyRetention(ctx, store, t.Retention, password, err)
+		if onResult != nil {
+			onResult(t, err)
+		}
 		return result, err
 	})
 }
