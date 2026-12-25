@@ -3,11 +3,13 @@ const verifyJobs = new Map<string, import('../api').Task>()
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, markRaw, ref, watch } from 'vue'
 import * as api from '../api'
 import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
-import { targetKind } from '../task-target'
+import AccountDialog from '../components/AccountDialog.vue'
+import { account } from '../store/account'
+import { displayPath, targetKind } from '../task-target'
 import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob } from '../store/jobs'
@@ -24,7 +26,7 @@ const homeView = ref<'list' | 'details'>('list')
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
   if (!q) return tasks.value
-  return tasks.value.filter((t) => [t.name, t.source, t.destination].some((s) => s.toLowerCase().includes(q)))
+  return tasks.value.filter((t) => [t.name, t.source, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
 })
 
 // 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交
@@ -47,27 +49,28 @@ async function askBackup(t: Task) {
   }
   const remote = targetKind(t) === 'remote_repository'
   if (targetKind(t) !== 'archive' || t.encrypted) {
-    let loginRequired = false
     if (remote) {
+      const login = () => openModal(markRaw(AccountDialog), { onAuthenticated: () => askBackup(t) })
+      if (!account.value) return login()
       try {
-        loginRequired = !(await api.listRemoteRepositories()).includes(t.destination)
-      } catch (e) {
-        if (!(e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired)) {
-          notify('fail', '无法连接远端仓库', e instanceof Error ? e.message : String(e))
+        if (!(await api.listRemoteRepositories()).includes(t.destination)) {
+          notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
           return
         }
-        loginRequired = true
+      } catch (e) {
+        if (e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) return login()
+        notify('fail', '无法连接远端仓库', e instanceof Error ? e.message : String(e))
+        return
       }
     }
     openModal(PasswordDialog, {
       verb: '备份',
       task: t,
-      loginRequired,
       onOk: (pw: string) => {
         closeModal()
         startBackup(t, pw)
       },
-    }, loginRequired)
+    })
   } else {
     startBackup(t, '')
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayPath } from '../task-target'
 import { computed, onMounted } from 'vue'
 import HistoryList from '../components/HistoryList.vue'
 import StatusPill from '../components/StatusPill.vue'
@@ -33,7 +34,7 @@ onMounted(() => {
             <span v-if="task.encrypted" class="tag"><svg class="ico sm"><use href="#i-lock" /></svg>已加密</span>
           </h3>
           <p class="task-meta"><span class="label">源</span><span class="value path" :title="task.source">{{ task.source }}</span></p>
-          <p class="task-meta"><span class="label">归档</span><span class="value path" :title="task.destination">{{ task.destination }}</span></p>
+          <p class="task-meta"><span class="label">归档</span><span class="value path" :title="displayPath(task.destination)">{{ displayPath(task.destination) }}</span></p>
         </div>
         <div class="task-tags"><StatusPill :run="run" /></div>
       </div>

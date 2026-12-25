@@ -6,7 +6,7 @@ import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
-import { retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
+import { displayPath, retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
 import { tasks as taskModels } from '../../wailsjs/go/models'
 import RemoteTarget from '../components/RemoteTarget.vue'
 import RetentionOptions from '../components/RetentionOptions.vue'
@@ -37,7 +37,6 @@ const remoteTarget = ref('')
 const mode = ref('all')
 const amount = ref<number | ''>('')
 const retention = computed(() => kind.value === 'archive' ? { mode: '', value: 0 } : retentionPolicy(mode.value, amount.value))
-const remotePicker = ref<InstanceType<typeof RemoteTarget>>()
 const targetDir = computed({
   get: () => kind.value === 'local_repository' ? localDir.value : destDir.value,
   set: (value: string) => {
@@ -178,7 +177,8 @@ async function save() {
   } catch (e) {
     if (e instanceof api.ApiError && e.code === api.ErrCode.RemoteLoginRequired) {
       goTo(tabs.findIndex((t) => t.key === 'target'))
-      remotePicker.value?.requireLogin(e.message)
+      remoteTarget.value = ''
+      setError('destDir', e.message)
       return
     }
     saveError.value = e instanceof Error ? e.message : String(e)
@@ -377,12 +377,13 @@ onMounted(async () => {
             <span class="dest-ico"><svg class="ico"><use :href="kind === 'remote_repository' ? '#i-database' : '#i-folder'" /></svg></span>
             <div class="path">
               <div class="dest-type">{{ targetLabels[kind] }}</div>
-              <div class="dest-path">{{ dest || (checkingPath ? '正在检查路径…' : '还没有选位置') }}</div>
+              <div class="dest-path">{{ displayPath(dest) || (checkingPath ? '正在检查路径…' : '还没有选位置') }}</div>
             </div>
           </div>
           <div class="card-body form">
             <template v-if="kind === 'remote_repository'">
-              <RemoteTarget ref="remotePicker" v-model="remoteTarget" @update:model-value="clearError('destDir')" />
+              <RemoteTarget v-model="remoteTarget" :fixed="editing && targetKind(editing) === 'remote_repository' ? editing.destination : ''"
+                @update:model-value="clearError('destDir')" />
               <span v-show="errors.destDir" class="field-error">{{ errors.destDir }}</span>
             </template>
             <div v-else class="form-row">

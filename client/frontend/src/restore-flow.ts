@@ -2,6 +2,7 @@ import { computed, ref, watch } from 'vue'
 import * as api from './api'
 import { ApiError, ErrCode, type ArchiveInfo, type ArchiveRecord, type Snapshot } from './api'
 import type { ArchiveSelection } from './components/ArchiveTree.vue'
+import { displayPath } from './task-target'
 import { fmtSize } from './format'
 import { notify } from './store/notices'
 import { currentJob, lastJob } from './store/jobs'
@@ -314,7 +315,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
   watch(displayJob, (snapshot) => {
     if (!snapshot || !job.value || job.value.finished) return
     if (snapshot.state === 'running') {
-      const line = snapshot.path ? snapshot.phase + ' ' + snapshot.path : snapshot.phase
+      const line = snapshot.path ? snapshot.phase + ' ' + displayPath(snapshot.path) : snapshot.phase
       if (!line.trim() || logLines.value.at(-1) === line) return
       logLines.value.push(line)
       if (logLines.value.length > 200) logLines.value.shift()

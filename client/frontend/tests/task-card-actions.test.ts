@@ -93,7 +93,8 @@ test('远端版本删除确认框标明仓库和指定版本，提示不会删�
   const path = 'https://backup.example/repos/weekly'
   const version = { id: 'a'.repeat(32), created_at: '2026-12-25T08:00:00Z' }
   const html = await renderToString(createSSRApp(Dialog, { path, version }))
-  assert.ok(html.includes(path))
+  assert.doesNotMatch(html, /backup\.example/)
+  assert.match(html, /远端仓库 · weekly/)
   assert.ok(html.includes(version.id))
   assert.ok(html.includes(version.created_at))
   assert.match(html, /不会删除任务/)
@@ -104,13 +105,10 @@ test('远端版本删除确认框标明仓库和指定版本，提示不会删�
 test('远端备份登录后单独输入仓库口令', async () => {
   const PasswordDialog = (await server.ssrLoadModule('/src/components/PasswordDialog.vue')).default
   const remote = { ...task, target_kind: 'remote_repository', destination: 'https://backup.example/repos/team' }
-  const form = await renderToString(createSSRApp(PasswordDialog, { task: remote, verb: '备份', loginRequired: true }))
-  assert.match(form, /remote-server[^>]*readonly/)
-  assert.match(form, /登录密码/)
-  assert.doesNotMatch(form, /开始备份/)
   const unlocked = await renderToString(createSSRApp(PasswordDialog, { task: remote, verb: '备份' }))
   assert.match(unlocked, /仓库口令/)
-  assert.doesNotMatch(unlocked, /登录密码|归档是加密的/)
+  assert.match(unlocked, /开始备份/)
+  assert.doesNotMatch(unlocked, /remote-server|登录密码|归档是加密的/)
 })
 
 test('仓库保留策略默认保留全部，按版数或天数时只接受正整数', async () => {
@@ -134,22 +132,33 @@ test('仓库保留策略默认保留全部，按版数或天数时只接受正�
   assert.match(days, /预览到期版本/)
 })
 
-test('编辑和还原共用远端目标，重开时显示服务地址和仓库 ID', async () => {
+test('编辑和还原共用登录状态，隐藏服务地址和凭据', async () => {
   const RemoteTarget = (await server.ssrLoadModule('/src/components/RemoteTarget.vue')).default
   const destination = 'https://backup.example:8443/repos/team-1'
   const form = await renderToString(createSSRApp(RemoteTarget, { modelValue: destination }))
-  assert.match(form, /value="https:\/\/backup.example:8443"/)
-  assert.match(form, /team-1/)
-  assert.match(form, /type="password"/)
+  assert.match(form, /登录或注册/)
+  assert.doesNotMatch(form, /backup\.example|type="password"|证书/)
+  const { account } = await server.ssrLoadModule('/src/store/account.ts')
+  account.value = { profile: { username: 'alice', email: 'alice@example.org', avatar: '😅' }, targets: [destination] }
   const RestorePage = (await server.ssrLoadModule('/src/pages/RestorePage.vue')).default
   const { tasks } = await server.ssrLoadModule('/src/store/tasks.ts')
   tasks.value = [{ ...task, destination, target_kind: 'remote_repository' }]
   try {
     const html = await renderToString(createSSRApp(RestorePage))
-    assert.ok(html.includes(destination))
+    assert.doesNotMatch(html, /backup\.example/)
+    assert.match(html, /远端仓库 · team-1/)
+    const select = await renderToString(createSSRApp(RemoteTarget, { modelValue: destination }))
+    assert.match(select, /team-1/)
+    assert.match(select, /alice/)
+    assert.doesNotMatch(select, /backup\.example|type="password"|证书/)
+    const card = (await server.ssrLoadModule('/src/components/AccountCard.vue')).default
+    const sidebar = await renderToString(createSSRApp(card))
+    assert.match(sidebar, /😅/)
+    assert.match(sidebar, /alice@example.org/)
     assert.match(html, /href="#i-database".*Weekly Docs/s)
     assert.match(html, /<button[^>]*restore-source[^>]*>[^]*?#i-database[^]*?从远端仓库还原/)
   } finally {
+    account.value = null
     tasks.value = []
   }
 })
