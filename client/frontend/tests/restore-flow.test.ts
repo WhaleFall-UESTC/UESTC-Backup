@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict'
+import { after, afterEach, before, beforeEach, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { effectScope } from 'vue'
+import { createServer, type ViteDevServer } from 'vite'
+import type { useRestoreFlow as createFlow } from '../src/restore-flow'
+
+let server: ViteDevServer
+let useRestoreFlow: typeof createFlow
+let jobs: typeof import('../src/store/jobs')
+let dismissAll: typeof import('../src/store/notices').dismissAll
+let ErrCode: typeof import('../src/api').ErrCode
+let scope: ReturnType<typeof effectScope>
+
+const archive = 'E:/backup/weekly.dbkp'
+const local = 'E:/backup'
+const remote = 'https://backup.example/repos/team'
+const records = [{ path: 'notes.txt', kind: 1, size: 42, mod_time: '2026-12-23' }]
+const only = ['notes.txt']
+const versions = [
+  { id: 'old', created_at: '2026-12-23' },
+  { id: 'new', created_at: '2026-12-24' },
+]
+const expired = { code: 11, message: '请重新登录' }
+const unlocked = { code: 0, records }
+
+function repository(path: string) {
+  return { code: 0, path, versions }
+}
+
+function bindings() {
+  return {
+    GetSettings: async () => ({ code: 0, settings: { restore_conflict: 2 } }),
+    InspectArchive: async () => ({ code: 0, encrypted: false }),
+    BrowseArchive: async (_path: string, _password: string) => unlocked,
+    OpenLocalRepository: async (path: string) => repository(path),
+    OpenRemoteRepository: async (path: string) => repository(path),
+    BrowseRepository: async (_path: string, _version: string, _password: string) => unlocked,
+    StartRepositoryVerify: async (_path: string, _version: string, _password: string) => ({ code: 0, job_id: 'verify' }),
+    StartRepositoryRestore: async (..._args: unknown[]) => ({ code: 0, job_id: 'restore' }),
+    StartRestore: async (..._args: unknown[]) => ({ code: 0, job_id: 'restore' }),
+    CancelJob: async (_id: string) => ({ code: 0 }),
+  }
+}
+
+let app: ReturnType<typeof bindings>
+
+before(async () => {
+  server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, ws: false },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  useRestoreFlow = (await server.ssrLoadModule('/src/restore-flow.ts')).useRestoreFlow
+  dismissAll = (await server.ssrLoadModule('/src/store/notices.ts')).dismissAll
+  ErrCode = (await server.ssrLoadModule('/src/api/index.ts')).ErrCode
+  jobs = await server.ssrLoadModule('/src/store/jobs.ts') as typeof jobs
+})
+
+beforeEach(() => {
+  app = bindings()
+  Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: app } } }, configurable: true })
+  scope = effectScope()
+  jobs.currentJob.value = jobs.lastJob.value = null
+})
+
+afterEach(() => {
+  scope?.stop()
+  dismissAll?.()
+  Reflect.deleteProperty(globalThis, 'window')
+})
+
+after(async () => {
+  await server.close()
+})
+
+function wizard(confirm = (_path: string) => true) {
+  return scope.run(() => useRestoreFlow(confirm))!
+}
+
+async function finish(id: string, kind: string, state: string, code = 0) {
+  jobs.currentJob.value = null
+  jobs.lastJob.value = {
+    id, kind, state, task: '', task_id: '', phase: '', path: '',
+    done_files: 1, total_files: 1, done_bytes: 42, total_bytes: 42,
+    result: state === 'cancelled' ? undefined : {
+      code, message: '作业失败', files: 1, bytes: 42, skipped: 0, renamed: 0, duration: 0, skips: [], unsupported: [],
+    },
+  }
+  await new Promise<void>((resolve) => setImmediate(resolve))
+}
+
+async function chooseVersion(flow: ReturnType<typeof wizard>, path = local) {
+  await flow.openRepository(path, path === remote)
+  assert.equal(flow.step.value, 'password')
+  flow.password.value = 'pass'
+  await flow.next()
+  assert.equal(flow.step.value, 'version')
+}
+
+test('任务归档直进文件选择，部分还原沿用原位置，覆盖先确认', async () => {
+  const destinations: string[] = []
+  const requests: unknown[][] = []
+  app.StartRestore = async (...args) => {
+    requests.push(args)
+    return { code: 0, job_id: 'restore' }
+  }
+  const flow = wizard((path) => destinations.push(path) === 2)
+  await flow.openArchive(archive, 'D:/docs', '每周文档')
+  assert.equal(flow.step.value, 'files')
+  assert.deepEqual(flow.records.value, records)
+  flow.selectFiles({ only, files: 1, bytes: 42 })
+  await flow.next()
+  flow.conflict.value = 1
+  await flow.next()
+  assert.equal(flow.step.value, 'options')
+  assert.deepEqual(requests, [])
+  await flow.next()
+  assert.deepEqual(destinations, ['D:/docs', 'D:/docs'])
+  assert.deepEqual(requests, [[archive, 'D:/docs', '', 1, only]])
+  await finish('restore', 'restore', 'done')
+  await finish('unrelated', 'backup', 'done')
+  assert.equal(flow.displayJob.value?.state, 'done')
+  assert.equal(flow.displayJob.value?.id, 'restore')
+})
+
+test('加密归档口令错误后可重试，切换来源清除旧选择', async () => {
+  app.InspectArchive = async () => ({ code: 0, encrypted: true })
+  app.BrowseArchive = async (_path, password) => password === 'pass'
+    ? unlocked
+    : { ...unlocked, code: ErrCode.WrongPassword }
+  const flow = wizard()
+  await flow.openArchive(archive)
+  assert.equal(flow.step.value, 'password')
+  flow.password.value = 'wrong'
+  await flow.next()
+  assert.equal(flow.step.value, 'password')
+  assert.match(flow.passwordError.value, /口令不对/)
+  assert.equal(flow.password.value, '')
+  flow.password.value = 'pass'
+  await flow.next()
+  assert.equal(flow.step.value, 'files')
+  flow.selectFiles({ only, files: 1, bytes: 42 })
+  await flow.next()
+  flow.target.value = 'D:/old'
+  flow.conflict.value = 1
+  await flow.openRepository(local)
+  assert.equal(flow.step.value, 'password')
+  assert.equal(flow.target.value, '')
+  assert.equal(flow.password.value, '')
+  assert.equal(flow.conflict.value, 2)
+  assert.deepEqual(flow.records.value, [])
+  await flow.next()
+  assert.match(flow.passwordError.value, /请输入口令/)
+})
+
+test('空仓库停在空版本列表，即使继续也不启动校验', async () => {
+  app.OpenLocalRepository = async (path) => ({ ...repository(path), versions: [] })
+  app.StartRepositoryVerify = async () => assert.fail('空仓库不应启动校验')
+  const flow = wizard()
+  await flow.openRepository(local)
+  assert.equal(flow.step.value, 'version')
+  assert.deepEqual(flow.versions.value, [])
+  await flow.next()
+  assert.equal(flow.view.value, 'flow')
+})
+
+test('仓库只认领当前作业，取消后留在版本，校验通过后按选定版本还原', async () => {
+  const calls: unknown[][] = []
+  app.CancelJob = async (id) => {
+    calls.push(['cancel', id])
+    return { code: 0 }
+  }
+  app.BrowseRepository = async (...args) => {
+    calls.push(['browse', ...args])
+    return unlocked
+  }
+  app.StartRepositoryRestore = async (...args) => {
+    calls.push(['restore', ...args])
+    return { code: 0, job_id: 'restore' }
+  }
+  const flow = wizard()
+  await chooseVersion(flow)
+  assert.equal(flow.versionID.value, 'new')
+  flow.versionID.value = 'old'
+  await flow.next()
+  await finish('another-job', 'verify', 'done')
+  assert.equal(flow.view.value, 'progress')
+  assert.deepEqual(calls, [])
+  await flow.cancel()
+  await finish('verify', 'verify', 'cancelled')
+  assert.equal(flow.step.value, 'version')
+  assert.match(flow.verifyStatus.value?.text ?? '', /已取消校验/)
+  app.StartRepositoryVerify = async () => {
+    await finish('next-verify', 'verify', 'done')
+    return { code: 0, job_id: 'next-verify' }
+  }
+  await flow.next()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(flow.step.value, 'files')
+  assert.match(flow.verifyStatus.value?.text ?? '', /校验通过/)
+  flow.selectFiles({ only, files: 1, bytes: 42 })
+  await flow.next()
+  flow.target.value = ' D:/restored '
+  await flow.next()
+  assert.deepEqual(calls, [
+    ['cancel', 'verify'],
+    ['browse', local, 'old', 'pass'],
+    ['restore', local, 'old', { dst: 'D:/restored', password: 'pass', conflict: 2, only }],
+  ])
+})
+
+test('校验失败留在版本，校验口令错误退回口令步骤', async () => {
+  const flow = wizard()
+  await chooseVersion(flow)
+  await flow.next()
+  await finish('verify', 'verify', 'failed', ErrCode.Corrupted)
+  assert.equal(flow.step.value, 'version')
+  assert.match(flow.verifyStatus.value?.text ?? '', /校验失败/)
+  app.StartRepositoryVerify = async () => ({ code: 0, job_id: 'retry' })
+  await flow.next()
+  await finish('retry', 'verify', 'failed', ErrCode.WrongPassword)
+  assert.equal(flow.step.value, 'password')
+  assert.match(flow.passwordError.value, /口令不对/)
+  assert.equal(flow.password.value, '')
+})
+
+test('还原口令错误显示作业结果，重试时保留归档和目标目录', async () => {
+  app.InspectArchive = async () => ({ code: 0, encrypted: true })
+  const flow = wizard()
+  await flow.openArchive(archive)
+  flow.password.value = 'pass'
+  await flow.next()
+  flow.selectFiles({ only, files: 1, bytes: 42 })
+  await flow.next()
+  flow.target.value = 'D:/restored'
+  await flow.next()
+  await finish('restore', 'restore', 'failed', ErrCode.WrongPassword)
+  assert.equal(flow.displayJob.value?.state, 'failed')
+  assert.equal(flow.canRetryPassword.value, true)
+  flow.retryPassword()
+  assert.equal(flow.step.value, 'password')
+  assert.equal(flow.password.value, '')
+  assert.equal(flow.target.value, 'D:/restored')
+  assert.equal(flow.archive.value?.path, archive)
+  assert.deepEqual(flow.records.value, [])
+})
+
+for (const stage of ['open', 'browse', 'start', 'result']) {
+  test('远端会话过期后保留仓库目标，等待重新登录 ' + stage, async () => {
+    const flow = wizard()
+    if (stage === 'open') {
+      app.OpenRemoteRepository = async (path) => ({ ...repository(path), ...expired })
+      await flow.openRepository(remote, true)
+    } else {
+      await chooseVersion(flow, remote)
+      if (stage === 'browse') app.BrowseRepository = async () => ({ ...unlocked, ...expired })
+      await flow.next()
+      await finish('verify', 'verify', 'done')
+      if (stage === 'start' || stage === 'result') {
+        flow.selectFiles({ only, files: 1, bytes: 42 })
+        await flow.next()
+        flow.target.value = 'D:/restored'
+        if (stage === 'start') app.StartRepositoryRestore = async () => ({ ...expired, job_id: '' })
+        await flow.next()
+        if (stage === 'result') {
+          await finish('restore', 'restore', 'failed', ErrCode.RemoteLoginRequired)
+          const resumed = wizard()
+          resumed.resumeFinished()
+          assert.equal(resumed.view.value, 'remote')
+          assert.equal(resumed.remoteLoginPath.value, remote)
+        }
+      }
+    }
+    assert.equal(flow.view.value, 'remote')
+    assert.equal(flow.remoteLoginPath.value, remote)
+    assert.equal(flow.remoteTarget.value, '')
+    assert.equal(flow.password.value, '')
+    assert.equal(flow.target.value, '')
+    assert.equal(flow.displayJob.value, null)
+    assert.deepEqual(flow.records.value, [])
+    app.OpenRemoteRepository = async (path) => repository(path)
+    await flow.openRepository(remote, true)
+    assert.equal(flow.step.value, 'password')
+    assert.equal(flow.remoteLoginPath.value, '')
+  })
+}
