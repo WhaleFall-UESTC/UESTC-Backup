@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% if active %}<meta http-equiv="refresh" content="2">{% endif %}
+    <title>{% block title %}部署控制台{% endblock %} · UESTC Backup</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='console.css') }}">
+</head>
+<body>
+    <header>
+        <a href="{{ url_for('index') }}">UESTC Backup</a>
+        {% if g.session and g.session['authenticated'] %}
+        <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf" value="{{ g.session['csrf'] }}">
+            <button class="secondary" type="submit">退出登录</button>
+        </form>
+        {% endif %}
+    </header>
+    <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
