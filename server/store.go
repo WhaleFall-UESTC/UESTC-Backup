@@ -22,6 +22,7 @@ type Meta struct {
 
 type Store struct {
 	mu       sync.Mutex
+	versions sync.Mutex
 	dir      string
 	metas    []Meta
 	sessions map[string]session

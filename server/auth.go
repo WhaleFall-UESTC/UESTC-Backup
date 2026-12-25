@@ -104,7 +104,7 @@ func (s *Store) listRepos(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode([]map[string]string{{"id": repo}})
 }
 
-// 先校验仓库归属，再分派具体操作，未启用的删除请求也受同一限制
+// 先校验仓库归属，再分派具体操作
 func (s *Store) ownedRepo(next http.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ownerRepo := s.sessionRepo(w, r, false)

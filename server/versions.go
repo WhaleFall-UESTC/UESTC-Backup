@@ -49,6 +49,15 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 		return errInvalid
 	}
 	path := filepath.Join(repo.dir, "versions", v.Info.ID+".json")
+	repo.versions.Lock()
+	defer repo.versions.Unlock()
+	// 旧提交的重试不能复活已删除的版本
+	if _, err := repo.root.Lstat(filepath.Join(repo.dir, "versions", v.Info.ID+".deleted")); err == nil {
+		http.Error(w, "version already deleted", http.StatusConflict)
+		return nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	err = publish(r.Context(), repo.root, path, bytes.NewReader(data))
 	if errors.Is(err, fs.ErrExist) {
 		// 提交响应可能丢失，同一版本按规范化后的记录判等
@@ -95,6 +104,10 @@ func (repo repository) listVersions(w http.ResponseWriter, r *http.Request) erro
 			return errors.New("invalid version file")
 		}
 		raw, err := repo.root.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			// 读目录后已被其他客户端删除
+			continue
+		}
 		if err != nil {
 			return err
 		}

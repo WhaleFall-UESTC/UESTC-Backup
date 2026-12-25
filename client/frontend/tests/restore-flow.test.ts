@@ -35,6 +35,7 @@ function bindings() {
     BrowseArchive: async (_path: string, _password: string) => unlocked,
     OpenLocalRepository: async (path: string) => repository(path),
     OpenRemoteRepository: async (path: string) => repository(path),
+    DeleteRepositoryVersion: async (_path: string, id: string, _password: string) => ({ code: 0, id }),
     BrowseRepository: async (_path: string, _version: string, _password: string) => unlocked,
     StartRepositoryVerify: async (_path: string, _version: string, _password: string) => ({ code: 0, job_id: 'verify' }),
     StartRepositoryRestore: async (..._args: unknown[]) => ({ code: 0, job_id: 'restore' }),
@@ -247,12 +248,55 @@ test('还原口令错误显示作业结果，重试时保留归档和目标目�
   assert.deepEqual(flow.records.value, [])
 })
 
-for (const stage of ['open', 'browse', 'start', 'result']) {
+test('远端只删除确认过的版本，刷新后清空旧选择', async () => {
+  const flow = wizard()
+  await chooseVersion(flow, remote)
+  const requests: string[][] = []
+  app.DeleteRepositoryVersion = async (path, id, password) => {
+    requests.push([path, id, password])
+    return { code: 0, id }
+  }
+  await flow.deleteRemoteVersion('old')
+  assert.deepEqual(requests, [])
+  flow.versionID.value = 'old'
+  app.OpenRemoteRepository = async (path) => ({ ...repository(path), versions: versions.slice(1) })
+  await flow.deleteRemoteVersion('old')
+  assert.deepEqual(requests, [[remote, 'old', 'pass']])
+  assert.equal(flow.versionID.value, 'new')
+  assert.equal(flow.step.value, 'version')
+  assert.deepEqual(flow.records.value, [])
+  app.OpenRemoteRepository = async (path) => ({ ...repository(path), versions: [] })
+  await flow.deleteRemoteVersion('new')
+  assert.equal(flow.versionID.value, '')
+  assert.equal(flow.password.value, '')
+})
+
+test('删除远端版本时口令错误可重试，版本已不存在则刷新', async () => {
+  const flow = wizard()
+  await chooseVersion(flow, remote)
+  app.DeleteRepositoryVersion = async () => ({ code: ErrCode.WrongPassword, id: '' })
+  await flow.deleteRemoteVersion('new')
+  assert.equal(flow.step.value, 'password')
+  assert.equal(flow.password.value, '')
+  assert.equal(flow.versions.value.length, 2)
+  flow.password.value = 'correct'
+  await flow.next()
+  app.DeleteRepositoryVersion = async () => ({ code: ErrCode.InvalidArgument, id: '' })
+  app.OpenRemoteRepository = async (path) => ({ ...repository(path), versions: versions.slice(0, 1) })
+  await flow.deleteRemoteVersion('new')
+  assert.equal(flow.versionID.value, 'old')
+})
+
+for (const stage of ['open', 'browse', 'start', 'result', 'delete']) {
   test('远端会话过期后保留仓库目标，等待重新登录 ' + stage, async () => {
     const flow = wizard()
     if (stage === 'open') {
       app.OpenRemoteRepository = async (path) => ({ ...repository(path), ...expired })
       await flow.openRepository(remote, true)
+    } else if (stage === 'delete') {
+      await chooseVersion(flow, remote)
+      app.DeleteRepositoryVersion = async () => ({ ...expired, id: '' })
+      await flow.deleteRemoteVersion('new')
     } else {
       await chooseVersion(flow, remote)
       if (stage === 'browse') app.BrowseRepository = async () => ({ ...unlocked, ...expired })

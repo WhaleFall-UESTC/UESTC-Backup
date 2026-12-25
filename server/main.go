@@ -34,6 +34,7 @@ func repositoryRoutes(s *Store) *http.ServeMux {
 	mux.HandleFunc("POST /repos/{repo}/versions", s.inRepo(repository.commitVersion))
 	mux.HandleFunc("GET /repos/{repo}/versions", s.inRepo(repository.listVersions))
 	mux.HandleFunc("GET /repos/{repo}/versions/{id}", s.inRepo(repository.getVersion))
+	mux.HandleFunc("DELETE /repos/{repo}/versions/{id}", s.inRepo(repository.deleteVersion))
 
 	return mux
 }
@@ -58,5 +59,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key))
+	lock, err := prepareStorage(store.dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key)
+	if lock != nil {
+		_ = lock.Close()
+	}
+	log.Fatal(err)
 }

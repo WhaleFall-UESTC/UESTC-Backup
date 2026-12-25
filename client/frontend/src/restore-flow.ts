@@ -172,6 +172,32 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
     step.value = 'password'
   }
 
+  async function deleteRemoteVersion(id: string) {
+    const path = remotePath.value
+    if (!path || !id || id !== versionID.value || step.value !== 'version' || !canOpenSource()) return
+    loading.value = true
+    try {
+      await api.deleteRepositoryVersion(path, id, password.value)
+      notify('ok', '已删除远端版本', id)
+    } catch (e) {
+      const code = errorCode(e)
+      if (handleRemoteLogin(code, path, errorMessage(e))) return
+      if (code === ErrCode.WrongPassword) return retryPassword()
+      notify('fail', '无法删除版本', errorMessage(e))
+      if (code !== ErrCode.InvalidArgument) return
+    } finally {
+      loading.value = false
+    }
+
+    const key = password.value
+    setSource(null)
+    await openRepository(path, true)
+    if (remotePath.value === path && versionID.value) {
+      password.value = key
+      step.value = 'version'
+    }
+  }
+
   async function loadRecords() {
     const selected = source.value
     if (!selected) return
@@ -342,7 +368,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
   return {
     view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
     loading, password, passwordError, records, treeError, where, target, targetError, conflict,
-    remoteTarget, remoteLoginPath, remotePickerKey, restoreName,
+    remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
     displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
     canOpenSource, openArchive, openRepository, openRemote, backToSources, selectFiles,
     next, prev, goStep, retryPassword, again, cancel, showRunning, resumeFinished,
