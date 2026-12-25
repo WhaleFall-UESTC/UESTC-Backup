@@ -7,6 +7,7 @@ import SettingsPage from './pages/SettingsPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import HistoryPage from './pages/HistoryPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
+import AccountCard from './components/AccountCard.vue'
 import ModalHost from './components/ModalHost.vue'
 import { initJobs, currentJob } from './store/jobs'
 import { loadTasks, taskByName } from './store/tasks'
@@ -15,6 +16,7 @@ import { currentPage, editingName, editorSeq, openEditor, type PageKey } from '.
 import { notify } from './store/notices'
 import * as api from './api'
 import { ApiError } from './api'
+import { displayPath } from './task-target'
 import { phaseLine, isIndeterminate, kindLabel } from './format'
 
 const navs = [
@@ -44,13 +46,13 @@ const jobTask = computed(() => (job.value?.kind === 'backup' ? taskByName(job.va
 const jobDetail = computed(() => {
   const j = job.value
   if (!j) return ''
-  if (j.path) return j.path
+  if (j.path) return displayPath(j.path)
   if (!isIndeterminate(j)) return ''
   const t = jobTask.value
   if (!t) return '正在准备归档…'
   const phases = ['打包', ...(t.algorithm === 'none' ? [] : ['压缩']), ...(t.encrypted ? ['加密'] : [])]
   const step = phases.indexOf(j.phase) + 1
-  return `${step ? `第 ${step}/${phases.length} 步 · ` : ''}归档：${t.destination}`
+  return `${step ? `第 ${step}/${phases.length} 步 · ` : ''}归档：${displayPath(t.destination)}`
 })
 
 function toggleCollapse() {
@@ -83,7 +85,7 @@ onMounted(() => {
         <div class="brand-mark"><svg class="ico"><use href="#i-archive" /></svg></div>
         <div>
           <div class="brand-name">UESTC-Backup</div>
-          <div class="brand-tag">本地目录备份</div>
+          <div class="brand-tag">本地与远端备份</div>
         </div>
       </div>
 
@@ -100,6 +102,7 @@ onMounted(() => {
         </button>
       </div>
 
+      <AccountCard />
       <div class="sidebar-foot">
         <button
           v-for="n in footNavs"
