@@ -1,5 +1,8 @@
 FROM golang:1.26-alpine AS build
 WORKDIR /src
+# 服务器本地构建在国内网络下需要换模块代理，CI 不传参走默认
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go schema.sql ./

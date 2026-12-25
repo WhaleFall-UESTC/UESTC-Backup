@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Target:
+    origin: str
     reference: str
     digest: str
     revision: str
@@ -42,6 +43,11 @@ class Store:
                 UPDATE deployments SET result = 'interrupted' WHERE result = 'running';
                 DELETE FROM sessions;
             """)
+            # 双通道迁移：旧库的 GHCR 记录缺 origin 列，补列后默认归入 ghcr 来源
+            for table in ("releases", "deployments"):
+                columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+                if "origin" not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN origin TEXT NOT NULL DEFAULT 'ghcr'")
 
     @contextmanager
     def connect(self):
@@ -92,13 +98,13 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM login_attempts WHERE address = ?", (address,))
 
-    def sync_releases(self, releases):
+    def sync_releases(self, origin, releases):
         with self.connect() as db:
-            db.execute("UPDATE releases SET available = 0")
+            db.execute("UPDATE releases SET available = 0 WHERE origin = ?", (origin,))
             db.executemany(
-                """INSERT INTO releases(tag, digest, published, available) VALUES (?, ?, ?, 1)
+                """INSERT INTO releases(origin, tag, digest, published, available) VALUES (?, ?, ?, ?, 1)
                    ON CONFLICT(tag, digest) DO UPDATE SET available = 1""",
-                [(r.tag, r.digest, r.published) for r in sorted(
+                [(origin, r.tag, r.digest, r.published) for r in sorted(
                     releases, key=lambda r: (r.published, r.tag, r.digest)
                 )],
             )
@@ -111,17 +117,27 @@ class Store:
         with self.connect() as db:
             if source == "release":
                 release = db.execute(
-                    "SELECT * FROM releases WHERE id = ? AND available = 1", (target_id,),
+                    "SELECT * FROM releases WHERE id = ? AND available = 1 AND origin = 'ghcr'", (target_id,),
                 ).fetchone()
                 if release:
-                    return Target(release["tag"], release["digest"], release["tag"], release["id"])
+                    return Target("ghcr", release["tag"], release["digest"], release["tag"], release["id"])
+            if source == "commit":
+                row = db.execute(
+                    "SELECT * FROM releases WHERE id = ? AND available = 1 AND origin = 'commit'", (target_id,),
+                ).fetchone()
+                if row:
+                    return Target("commit", row["tag"], "", row["tag"], row["id"])
             if source == "previous":
                 job = db.execute(
-                    "SELECT previous_digest, previous_revision FROM deployments WHERE id = ? AND result != 'running'",
+                    """SELECT origin, previous_digest, previous_revision FROM deployments
+                       WHERE id = ? AND result != 'running'""",
                     (target_id,),
                 ).fetchone()
                 if job and job["previous_digest"]:
-                    return Target(job["previous_digest"], job["previous_digest"], job["previous_revision"] or "")
+                    return Target("ghcr", job["previous_digest"], job["previous_digest"],
+                                  job["previous_revision"] or "")
+                if job and job["previous_revision"]:
+                    return Target("commit", job["previous_revision"], "", job["previous_revision"])
         return None
 
     def deployments(self):
@@ -134,9 +150,9 @@ class Store:
             if db.execute("SELECT 1 FROM deployments WHERE result = 'running'").fetchone():
                 return None
             job = db.execute(
-                """INSERT INTO deployments(started, target_digest, target_revision, phase, result)
-                   VALUES (?, ?, ?, 'queued', 'running')""",
-                (int(time.time()), target.digest, target.revision),
+                """INSERT INTO deployments(started, origin, target_digest, target_revision, phase, result)
+                   VALUES (?, ?, ?, ?, 'queued', 'running')""",
+                (int(time.time()), target.origin, target.digest, target.revision),
             ).lastrowid
             db.execute(
                 """DELETE FROM deployments WHERE id < (
