@@ -59,5 +59,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Fatal(newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key))
+	lock, err := prepareStorage(store.dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	err = newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key)
+	if lock != nil {
+		_ = lock.Close()
+	}
+	log.Fatal(err)
 }
