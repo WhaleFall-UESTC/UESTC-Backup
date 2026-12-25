@@ -56,7 +56,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 版本号按 GHCR 首次发布时间从 1 分配，保存在 `/var/lib/uestc-backup-console/console.sqlite3`。备份该数据库可保留编号和最近 20 条部署记录。页面提供北京时间、完整提交 SHA 和部署确认时的镜像摘要。
 
-受限入口先拉取镜像，再以 `--no-deps` 重建该应用服务。成功重建后，`/var/lib/uestc-backup-deploy/image.yaml` 保存固定的镜像引用。宿主机手工执行 Compose 运维命令时需沿用同一项目，并在原 Compose 文件后加载这个覆盖文件。
+受限入口先拉取镜像，再以 `--no-deps` 重建该应用服务。拉取有看门狗：containerd ingest 目录字节停涨超过 180 秒视为卡死并中止，总时长上限 30 分钟。成功重建后，`/var/lib/uestc-backup-deploy/image.yaml` 保存固定的镜像引用。宿主机手工执行 Compose 运维命令时需沿用同一项目，并在原 Compose 文件后加载这个覆盖文件。
 
 健康检查失败时，页面记录失败阶段和上一镜像摘要。上一镜像仍可从 GHCR 拉取时，可从页面重新确认部署它。首次迁移的旧镜像若来自本地构建，使用部署前留存的容器启动配置恢复。旧版本如涉及数据库 schema 变化，先验证其与当前数据库和数据目录兼容。
 
