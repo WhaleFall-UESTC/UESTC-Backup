@@ -29,9 +29,46 @@ const name = ref('')
 const algo = ref<'none' | 'lz77' | 'huffman'>('lz77')
 const encrypted = ref(false)
 const source = ref('')
+const includeDirs = ref('')
+const excludeDirs = ref('')
+const includeFiles = ref('')
+const excludeFiles = ref('')
+const rules = (text: string) => text.split('\n').map((s) => s.trim()).filter(Boolean)
+const filter = computed(() => ({
+  include_dirs: rules(includeDirs.value),
+  exclude_dirs: rules(excludeDirs.value),
+  include_files: rules(includeFiles.value),
+  exclude_files: rules(excludeFiles.value),
+}))
+const hasFilter = computed(() => Object.values(filter.value).some((list) => list.length > 0))
+const preview = ref<Awaited<ReturnType<typeof api.previewBackup>> | null>(null)
+const previewError = ref('')
+const previewing = ref(false)
+let previewRequest = 0
 const destDir = ref('')
 const destFile = ref('')
 const kind = ref<TargetKind>('archive')
+watch([source, filter, kind], () => {
+  previewRequest++
+  preview.value = null
+  previewError.value = ''
+  previewing.value = false
+}, { flush: 'sync' })
+
+async function refreshPreview() {
+  const request = ++previewRequest
+  preview.value = null
+  previewError.value = ''
+  previewing.value = true
+  try {
+    const result = await api.previewBackup(source.value.trim(), filter.value)
+    if (request === previewRequest) preview.value = result
+  } catch (e) {
+    if (request === previewRequest) previewError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    if (request === previewRequest) previewing.value = false
+  }
+}
 const localDir = ref('')
 const remoteTarget = ref('')
 const mode = ref('all')
@@ -130,6 +167,7 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
+    if (kind.value !== 'archive' && hasFilter.value) return setError('source', '筛选暂仅支持单文件归档，请清空规则或更改目标类型')
     if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
   if (key === 'target') {
@@ -171,6 +209,7 @@ async function save() {
     algorithm: algo.value,
     encrypted: encrypted.value,
     retention: retention.value,
+    filter: hasFilter.value ? filter.value : undefined,
   })
   try {
     if (editing.value) await api.saveTask(editing.value.name, t)
@@ -240,6 +279,10 @@ onMounted(async () => {
   algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
   encrypted.value = t.encrypted
   source.value = t.source
+  includeDirs.value = t.filter?.include_dirs?.join('\n') ?? ''
+  excludeDirs.value = t.filter?.exclude_dirs?.join('\n') ?? ''
+  includeFiles.value = t.filter?.include_files?.join('\n') ?? ''
+  excludeFiles.value = t.filter?.exclude_files?.join('\n') ?? ''
   kind.value = targetKind(t)
   mode.value = t.retention?.mode || 'all'
   amount.value = t.retention?.value || ''
@@ -347,7 +390,7 @@ onMounted(async () => {
         <div class="editor-cols">
           <div class="card panel">
             <div class="panel-title">文件夹路径</div>
-            <p class="panel-desc">这个目录下的全部内容都会被备份。</p>
+            <p class="panel-desc">没有筛选规则时备份整个目录。</p>
             <div class="field">
               <div class="input-group">
                 <input
@@ -363,9 +406,28 @@ onMounted(async () => {
             </div>
           </div>
           <div class="card panel">
-            <div class="panel-title">排除</div>
-            <p class="panel-desc">挑出不想备份的文件。</p>
-            <p class="hint">筛选规则还没有做，现在备份整个目录。</p>
+            <div class="panel-title">筛选规则</div>
+            <template v-if="kind === 'archive' || hasFilter">
+              <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。目录规则匹配目录名或以 / 分隔的相对路径；文件规则匹配文件名。排除优先。</p>
+              <div class="filter-controls">
+                <label>包含目录<textarea v-model="includeDirs" class="input" rows="2" placeholder="资料*" /></label>
+                <label>排除目录<textarea v-model="excludeDirs" class="input" rows="2" placeholder="node_modules" /></label>
+                <label>包含文件名<textarea v-model="includeFiles" class="input" rows="2" placeholder="*.txt" /></label>
+                <label>排除文件名<textarea v-model="excludeFiles" class="input" rows="2" placeholder="*.tmp" /></label>
+              </div>
+              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || kind !== 'archive'" @click="refreshPreview">
+                {{ previewing ? '正在扫描…' : '预览备份' }}
+              </button>
+              <p v-if="previewError" class="field-error" role="alert">{{ previewError }}</p>
+              <div v-if="preview" aria-live="polite">
+                <p>入选 {{ preview.files }} 个文件，原始大小 {{ preview.bytes }} 字节</p>
+                <p class="hint">排除 {{ preview.excluded?.length ?? 0 }} 项，读取失败 {{ preview.skips?.length ?? 0 }} 项</p>
+                <ul class="preview-paths">
+                  <li v-for="path in preview.paths" :key="path">{{ path }}</li>
+                </ul>
+              </div>
+            </template>
+            <p v-if="kind !== 'archive'" class="hint">筛选暂仅支持单文件归档。</p>
           </div>
         </div>
       </section>
@@ -444,3 +506,23 @@ onMounted(async () => {
     </div>
   </section>
 </template>
+
+<style scoped>
+.filter-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.filter-controls textarea {
+  height: auto;
+  padding: 8px;
+  resize: vertical;
+}
+.preview-paths {
+  max-height: 180px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-top: 8px;
+}
+</style>

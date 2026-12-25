@@ -164,7 +164,7 @@ func runArchiveTask(ctx context.Context, t tasks.Task, c *commonFlags) error {
 		return errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm)
 	}
 
-	entries, scanSkips, err := backup.Scan(t.Source)
+	entries, _, scanSkips, err := t.Scan()
 	if err != nil {
 		return err
 	}

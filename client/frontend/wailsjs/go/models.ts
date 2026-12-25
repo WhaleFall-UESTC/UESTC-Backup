@@ -1,3 +1,26 @@
+export namespace backup {
+
+	export class Filter {
+	    include_dirs?: string[];
+	    exclude_dirs?: string[];
+	    include_files?: string[];
+	    exclude_files?: string[];
+
+	    static createFrom(source: any = {}) {
+	        return new Filter(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.include_dirs = source["include_dirs"];
+	        this.exclude_dirs = source["exclude_dirs"];
+	        this.include_files = source["include_files"];
+	        this.exclude_files = source["exclude_files"];
+	    }
+	}
+
+}
+
 export namespace main {
 
 	export class AppInfoReply {
@@ -77,6 +100,48 @@ export namespace main {
 	        this.size = source["size"];
 	        this.mod_time = source["mod_time"];
 	    }
+	}
+	export class FilterPreviewReply {
+	    code: number;
+	    message?: string;
+	    paths: string[];
+	    files: number;
+	    bytes: number;
+	    excluded: string[];
+	    skips: manager.SkipInfo[];
+
+	    static createFrom(source: any = {}) {
+	        return new FilterPreviewReply(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.code = source["code"];
+	        this.message = source["message"];
+	        this.paths = source["paths"];
+	        this.files = source["files"];
+	        this.bytes = source["bytes"];
+	        this.excluded = source["excluded"];
+	        this.skips = this.convertValues(source["skips"], manager.SkipInfo);
+	    }
+
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class HistoryReply {
 	    code: number;
@@ -602,6 +667,7 @@ export namespace tasks {
 	    algorithm: string;
 	    encrypted: boolean;
 	    retention: repository.Retention;
+	    filter?: backup.Filter;
 
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -617,6 +683,7 @@ export namespace tasks {
 	        this.algorithm = source["algorithm"];
 	        this.encrypted = source["encrypted"];
 	        this.retention = this.convertValues(source["retention"], repository.Retention);
+	        this.filter = this.convertValues(source["filter"], backup.Filter);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
