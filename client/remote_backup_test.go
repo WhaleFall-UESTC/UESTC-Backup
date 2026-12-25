@@ -39,6 +39,8 @@ type transferProbe struct {
 	leaked                       atomic.Bool
 	blocks, manifests, downloads atomic.Int32
 	interrupt                    atomic.Bool
+	commitFailure                atomic.Int32
+	lists, deletes               atomic.Int32
 }
 
 func (p *transferProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +60,14 @@ func (p *transferProbe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.downloads.Add(1)
 	case strings.HasSuffix(r.URL.Path, "/versions") && r.Method == "POST":
 		p.manifests.Add(1)
+		if status := p.commitFailure.Swap(0); status != 0 {
+			w.WriteHeader(int(status))
+			return
+		}
+	case strings.HasSuffix(r.URL.Path, "/versions") && r.Method == "GET":
+		p.lists.Add(1)
+	case r.Method == "DELETE":
+		p.deletes.Add(1)
 	}
 	p.proxy.ServeHTTP(w, r)
 }

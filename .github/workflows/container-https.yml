@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'server/**'
+      - 'client/remote_faults_test.go'
       - 'client/remote_recovery_test.go'
       - '.github/scripts/check-container-https.sh'
       - '.github/workflows/container-https.yml'
@@ -29,6 +30,23 @@ jobs:
       - name: Build Windows recovery client
         working-directory: client
         run: go test -c -o ../server/check-recovery.exe .
+      - name: Check interrupted backups and expired credentials on Windows
+        working-directory: client
+        shell: powershell
+        run: |
+          # 只使用本次运行新建的随机测试凭据
+          $vault = [Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]::new()
+          $name = "UESTC-Backup-Test-$([guid]::NewGuid())"
+          $entry = [Windows.Security.Credentials.PasswordCredential,Windows.Security.Credentials,ContentType=WindowsRuntime]::new($name, 'test', [guid]::NewGuid().ToString())
+          $vault.Add($entry)
+          try {
+            $saved = $vault.Retrieve($name, 'test')
+            $saved.RetrievePassword()
+            $stale = $saved.Password
+          } finally {
+            $vault.Remove($entry)
+          }
+          $stale | ..\server\check-recovery.exe '-test.run=^TestRemoteBackupFaults$' '-test.v' '-stale-credential-stdin' '-test.timeout=3m'
       - name: Download Ubuntu root filesystem
         run: |
           $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'

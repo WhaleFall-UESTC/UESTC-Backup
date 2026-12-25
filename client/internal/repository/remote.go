@@ -62,23 +62,31 @@ func (r *Remote) request(ctx context.Context, method, path string, body io.Reade
 	if resp.StatusCode == want {
 		return nil, nil
 	}
-	switch resp.StatusCode {
+	return nil, remoteStatusError(method, path, resp.StatusCode)
+}
+
+func remoteStatusError(method, path string, status int) error {
+	switch status {
 	case http.StatusUnauthorized:
-		return nil, errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+		return errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+	case http.StatusBadGateway:
+		return errs.Wrap(errors.New("远端服务暂不可用，请检查网络和服务状态后重试"), errs.IO)
+	case http.StatusInsufficientStorage:
+		return errs.Wrap(errors.New("远端仓库空间不足，请释放空间后重试"), errs.IO)
 	case http.StatusMethodNotAllowed:
 		if method == http.MethodDelete {
-			return nil, errors.New("当前服务端不支持删除版本，请更新服务端")
+			return errors.New("当前服务端不支持删除版本，请更新服务端")
 		}
-		return nil, errors.New("服务端不支持此操作")
+		return errors.New("服务端不支持此操作")
 	case http.StatusNotFound:
-		return nil, fs.ErrNotExist
+		return fs.ErrNotExist
 	case http.StatusConflict:
 		if path == "/encryption" {
-			return nil, fs.ErrExist
+			return fs.ErrExist
 		}
-		return nil, errors.New("仓库缺块或版本 ID 冲突，版本未提交")
+		return errors.New("仓库缺块或版本 ID 冲突，版本未提交")
 	default:
-		return nil, fmt.Errorf("远端仓库请求失败（HTTP %d）", resp.StatusCode)
+		return fmt.Errorf("远端仓库请求失败（HTTP %d）", status)
 	}
 }
 

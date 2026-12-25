@@ -35,7 +35,7 @@ function recordFinished(s: Snapshot) {
   if (!r) return
   const skips = (r.skips ?? []).map((k) => ({ path: k.path, reason: k.reason }))
   recordRun(s.task_id, {
-    state: r.code === 0 || skips.length > 0 ? (skips.length > 0 ? 'warn' : 'ok') : 'fail',
+    state: s.state === 'failed' ? 'fail' : skips.length > 0 ? 'warn' : r.code !== 0 ? 'fail' : 'ok',
     at: Date.now(),
     durationNs: r.duration,
     error: r.code === 0 ? undefined : r.message,
