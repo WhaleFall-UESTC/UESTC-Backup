@@ -17,15 +17,21 @@ import (
 	"client/internal/repository"
 )
 
-// BackupRepository 在客户端封装数据块和清单，所有块写入后再发布版本
+// BackupRepository 将源目录备份为仓库版本
 //
-//nolint:revive // 与 RestoreRepository 对应
+//nolint:revive // 保留已有调用入口
 func BackupRepository(ctx context.Context, store repository.EncryptedStore, src string, opts PackOptions) ([]Skip, error) {
+	_, skips, err := PackRepository(ctx, store, src, nil, opts)
+	return skips, err
+}
+
+// PackRepository 使用预览的筛选规则生成仓库版本，分别返回主动排除和漏读记录
+func PackRepository(ctx context.Context, store repository.EncryptedStore, src string, filter *Filter, opts PackOptions) ([]string, []Skip, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !opts.Algorithm.compressible() {
-		return nil, errs.ErrInvalidArgument
+		return nil, nil, errs.ErrInvalidArgument
 	}
 	source, err := filepath.EvalSymlinks(src)
 	if err != nil {
@@ -34,10 +40,10 @@ func BackupRepository(ctx context.Context, store repository.EncryptedStore, src 
 	if local, ok := store.(*repository.Local); ok {
 		repo, err := filepath.EvalSymlinks(local.Path())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := CheckDestination(repo, source); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	root, err := os.OpenRoot(source)
@@ -45,21 +51,29 @@ func BackupRepository(ctx context.Context, store repository.EncryptedStore, src 
 		return sourceFailure(src, err)
 	}
 	defer func() { _ = root.Close() }()
-	entries, skips, err := Scan(source)
+	var rules Filter
+	if filter != nil {
+		rules = *filter
+	}
+	entries, excluded, skips, err := ScanFiltered(source, rules)
+	if errors.Is(err, errs.ErrInvalidArgument) {
+		return nil, nil, err
+	}
 	if err != nil {
 		return sourceFailure(src, err)
 	}
 	release, err := lockRepository(ctx, store)
 	if err != nil {
-		return skips, err
+		return excluded, skips, err
 	}
 	defer release()
 	codec, err := store.Unlock(ctx, opts.Password, true)
 	if err != nil {
-		return skips, err
+		return excluded, skips, err
 	}
 	pack := repositoryPacker{store: store, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
-	return pack.snapshot(ctx, root, entries, skips, opts.Progress)
+	skips, err = pack.snapshot(ctx, root, entries, skips, opts.Progress)
+	return excluded, skips, err
 }
 
 // 远端对象由服务端原子发布，只有本地仓库会与版本删除共用文件锁
@@ -134,8 +148,8 @@ func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries 
 
 var errSourceChanged = errors.New("源文件在备份期间发生变化")
 
-func sourceFailure(path string, err error) ([]Skip, error) {
-	return []Skip{{Path: path, Err: err}}, errs.Wrap(err, errs.PartialBackup).At(path)
+func sourceFailure(path string, err error) ([]string, []Skip, error) {
+	return nil, []Skip{{Path: path, Err: err}}, errs.Wrap(err, errs.PartialBackup).At(path)
 }
 
 type repositoryPacker struct {

@@ -108,17 +108,17 @@ func TestJobSeparatesExclusionsFromReadFailures(t *testing.T) {
 		if snap.State != StateDone || snap.Result == nil {
 			t.Fatalf("GetJob() = %+v, want done with result", snap)
 		}
-		checkExclusionResult(t, snap.Result, failNote)
+		checkExclusionResult(t, snap.Result, "笔记.txt", failNote)
 	}
 }
 
-func checkExclusionResult(t *testing.T, result *Result, failNote bool) {
+func checkExclusionResult(t *testing.T, result *Result, missing string, failNote bool) {
 	t.Helper()
 	if !reflect.DeepEqual(result.Excluded, []string{"草稿.tmp"}) {
 		t.Fatalf("Excluded = %v, want 草稿.tmp", result.Excluded)
 	}
 	if failNote {
-		if result.Code != int(errs.PartialBackup) || result.Skipped != 1 || len(result.Skips) != 1 || result.Skips[0].Path != "笔记.txt" {
+		if result.Code != int(errs.PartialBackup) || result.Skipped != 1 || len(result.Skips) != 1 || result.Skips[0].Path != missing {
 			t.Fatalf("Result = %+v, want partial with one read failure", result)
 		}
 	} else if result.Code != 0 || result.Skipped != 0 || len(result.Skips) != 0 {
@@ -210,15 +210,18 @@ func TestBackupPartialResult(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			useTempConfig(t)
 			src := flatSource(t, 2)
+			if err := os.WriteFile(filepath.Join(src, "草稿.tmp"), []byte("draft"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			filter := backup.Filter{ExcludeFiles: []string{"*.tmp"}}
+			task := tasks.Task{Name: name, Source: src, Destination: filepath.Join(t.TempDir(), "backup.dbkp"), Algorithm: "none", Filter: &filter}
 			password := ""
 			if local {
 				password = "password"
-				task := tasks.Task{Name: name, Source: src, Destination: t.TempDir(), Algorithm: "none", TargetKind: tasks.TargetLocal}
-				if err := AddTask(task); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				addBackupTask(t, name, src, "")
+				task.TargetKind, task.Destination = tasks.TargetLocal, t.TempDir()
+			}
+			if err := AddTask(task); err != nil {
+				t.Fatal(err)
 			}
 			const skipped = "f0001.txt"
 			removed := false
@@ -237,10 +240,12 @@ func TestBackupPartialResult(t *testing.T) {
 			}
 			s := waitState(t, id)
 			r := s.Result
-			if s.State != StateDone || r == nil || r.Code != int(errs.PartialBackup) ||
-				r.Files != 1 || r.Bytes != 4 || r.Skipped != 1 ||
-				len(r.Skips) != 1 || r.Skips[0].Path != skipped || r.Skips[0].Reason == "" {
+			if s.State != StateDone || r == nil || r.Files != 1 || r.Bytes != 4 {
 				t.Fatalf("backup = %+v, result = %+v, want partial success with one 4-byte file", s, r)
+			}
+			checkExclusionResult(t, r, skipped, true)
+			if r.Skips[0].Reason == "" {
+				t.Fatalf("skip = %+v, want a read failure reason", r.Skips[0])
 			}
 			runs := mustListHistory(t)
 			if len(runs) != 1 || runs[0].State != s.State || runs[0].Code != r.Code ||

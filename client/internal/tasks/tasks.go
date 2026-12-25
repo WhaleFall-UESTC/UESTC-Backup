@@ -217,8 +217,8 @@ func (t Task) validateFilter(kind TargetKind) error {
 	if t.Filter == nil {
 		return nil
 	}
-	if kind != TargetArchive {
-		return errs.Newf(errs.InvalidArgument, "筛选暂仅支持单文件归档")
+	if kind == TargetRemote {
+		return errs.Newf(errs.InvalidArgument, "远程仓库暂不支持筛选")
 	}
 	return t.Filter.Validate()
 }

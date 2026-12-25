@@ -27,11 +27,11 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 	}
 	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		var last backup.Progress
-		skips, err := backup.BackupRepository(ctx, store, t.Source, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
+		excluded, skips, err := backup.PackRepository(ctx, store, t.Source, t.Filter, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
 			last = p
 			emit(p)
 		}})
-		result := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
+		result := &Result{Skipped: len(skips), Skips: skipInfos(skips), Excluded: excluded}
 		if remote, ok := store.(*repository.Remote); ok {
 			if errors.Is(err, errs.ErrWrongPassword) {
 				err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
