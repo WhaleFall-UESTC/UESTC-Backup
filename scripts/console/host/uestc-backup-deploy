@@ -173,9 +173,10 @@ class Compose:
 
     def watch(self, command, stall_seconds=180, max_seconds=1800):
         # 非 TTY 子进程在慢速下载或编译期间不吐进度行，存活判定以 ingest 字节增量为准，输出行只作补充
+        # docker build 的进度只走 stderr，不合并进来构建全程都算静默
         process = subprocess.Popen(
             command, cwd=self.file.parent, env=DOCKER_ENV,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
 
         def forward(stream, sink):
