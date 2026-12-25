@@ -115,6 +115,20 @@ class ConsoleTests(unittest.TestCase):
         self.client.set_cookie(COOKIE, session.value, domain="backup.sonic-aged.site", path="/console")
         self.assertEqual(self.get("/console/").status_code, 303)
 
+    def test_same_origin_browser_login(self):
+        page = self.get("/console/login")
+        self.assertEqual(page.headers["Referrer-Policy"], "same-origin")
+        data = {"csrf": self.csrf(page), "username": "operator", "password": "test password"}
+        for origin in ("null", "https://other.example"):
+            rejected = self.client.post(
+                "/console/login", base_url=ORIGIN, headers={"Origin": origin}, data=data,
+            )
+            self.assertEqual(rejected.status_code, 403)
+        response = self.client.post(
+            "/console/login", base_url=ORIGIN, headers={"Origin": ORIGIN}, data=data,
+        )
+        self.assertEqual(response.status_code, 303)
+
     def test_expiry_and_login_limit(self):
         self.app.config["SESSION_SECONDS"] = 0
         self.login()
