@@ -21,14 +21,16 @@ import (
 
 // App 是绑定层：方法只转调 manager，进度经订阅转成前端事件，业务都在 manager 里
 type App struct {
-	ctx      context.Context
-	unsubJob func()
-	remote   manager.RemoteSession
+	ctx          context.Context
+	unsubJob     func()
+	remote       manager.RemoteSession
+	remoteOrigin string
+	remoteCert   string
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return &App{remoteOrigin: "https://backup.sonic-aged.site"}
 }
 
 // startup 保存上下文并订阅作业事件，之后前端经 job:progress、job:finished 收快照

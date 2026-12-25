@@ -41,22 +41,52 @@ func remoteOrigin(address string) (string, error) {
 }
 
 // Login 先清掉旧会话，登录失败也不能回退到上一个账号
-func (s *RemoteSession) Login(ctx context.Context, address, username, password, certificate string) ([]string, error) {
+func (s *RemoteSession) Login(ctx context.Context, address, username, password, certificate string) ([]string, Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clear()
+	if strings.TrimSpace(username) == "" || password == "" {
+		return nil, Profile{}, errs.Newf(errs.InvalidArgument, "请输入账号和密码")
+	}
+	if err := s.connect(address, certificate); err != nil {
+		return nil, Profile{}, err
+	}
+	body, err := json.Marshal(map[string]string{"username": username, "password": password})
+	if err != nil {
+		return nil, Profile{}, err
+	}
+	var login struct {
+		Token   string  `json:"token"`
+		Profile Profile `json:"profile"`
+	}
+	if err := s.request(ctx, http.MethodPost, "/auth/login", bytes.NewReader(body), &login); err != nil {
+		return nil, Profile{}, err
+	}
+	if login.Token == "" {
+		return nil, Profile{}, errors.New("远端服务没有返回登录凭据")
+	}
+	s.token = login.Token
+	if login.Profile.Username == "" {
+		login.Profile = Profile{Username: username, Avatar: "😅"}
+	}
+	targets, err := s.list(ctx)
+	if err != nil {
+		s.clear()
+		return nil, Profile{}, err
+	}
+	return targets, login.Profile, nil
+}
+
+func (s *RemoteSession) connect(address, certificate string) error {
 	origin, err := remoteOrigin(address)
 	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(username) == "" || password == "" {
-		return nil, errs.Wrap(errors.New("请输入账号和密码"), errs.InvalidArgument)
+		return err
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13}
 	if certificate != "" {
 		cfg.RootCAs = x509.NewCertPool()
 		if !cfg.RootCAs.AppendCertsFromPEM([]byte(certificate)) {
-			return nil, errs.Wrap(errors.New("请选择 PEM 格式的服务端证书"), errs.InvalidArgument)
+			return errs.Wrap(errors.New("请选择 PEM 格式的服务端证书"), errs.InvalidArgument)
 		}
 	}
 	s.client = &http.Client{
@@ -65,32 +95,7 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 		Transport:     &http.Transport{TLSClientConfig: cfg},
 	}
 	s.server = origin
-	body, err := json.Marshal(map[string]string{"username": username, "password": password})
-	if err != nil {
-		return nil, err
-	}
-	var login struct {
-		Token string `json:"token"`
-	}
-	if err := s.request(ctx, http.MethodPost, "/auth/login", bytes.NewReader(body), &login); err != nil {
-		return nil, err
-	}
-	if login.Token == "" {
-		return nil, errors.New("远端服务没有返回登录凭据")
-	}
-	s.token = login.Token
-	targets, err := s.list(ctx)
-	if err != nil {
-		s.clear()
-	}
-	return targets, err
-}
-
-// Forget 切换账号时立即丢弃当前凭据
-func (s *RemoteSession) Forget() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.clear()
+	return nil
 }
 
 func (s *RemoteSession) clear() {
@@ -162,11 +167,15 @@ func (s *RemoteSession) request(ctx context.Context, method, path string, body i
 	if err != nil {
 		var certErr *tls.CertificateVerificationError
 		if errors.As(err, &certErr) {
-			return errors.New("证书校验失败，请检查服务地址和受信任的证书")
+			return errors.New("远端服务证书校验失败")
 		}
-		return errors.New("无法连接远端服务，请检查地址和网络")
+		return errors.New("无法连接远端服务，请检查网络")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	return s.readResponse(resp, result)
+}
+
+func (s *RemoteSession) readResponse(resp *http.Response, result any) error {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
 		if s.token == "" {
@@ -174,8 +183,19 @@ func (s *RemoteSession) request(ctx context.Context, method, path string, body i
 		}
 		s.clear()
 		return errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+	case http.StatusConflict:
+		return errors.New("用户名、邮箱或手机号已被使用")
+	case http.StatusBadRequest:
+		return errors.New("请检查账号、联系方式和资料格式")
+	case http.StatusNotFound:
+		return errors.New("当前服务尚未支持账号注册或资料编辑")
+	case http.StatusCreated, http.StatusNoContent:
+		if result == nil {
+			return nil
+		}
+		return errors.New("远端服务未返回账号资料")
 	case http.StatusOK:
-		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result) != nil {
+		if result == nil || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result) != nil {
 			return errors.New("远端服务响应格式错误")
 		}
 		return nil

@@ -32,8 +32,8 @@ func TestRepositoryVersionContract(t *testing.T) {
 		registerRemoteAccount(t, srv.Client(), srv.URL, username, password)
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 		var session manager.RemoteSession
-		t.Cleanup(session.Forget)
-		targets, err := session.Login(t.Context(), srv.URL, username, password, string(cert))
+		defer func() { _ = session.Logout(t.Context()) }()
+		targets, _, err := session.Login(t.Context(), srv.URL, username, password, string(cert))
 		if err != nil || len(targets) != 1 {
 			t.Fatalf("Login() = %v, %v, want one repository", targets, err)
 		}

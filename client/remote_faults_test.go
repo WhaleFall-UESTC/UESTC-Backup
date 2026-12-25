@@ -45,7 +45,7 @@ func TestRemoteBackupFaults(t *testing.T) {
 			signIn := func() string {
 				t.Helper()
 				cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-				r := app.LoginRemote(srv.URL, "test", login, string(cert))
+				r := app.loginTest(srv.URL, "test", login, string(cert))
 				if r.Code != 0 || len(r.Targets) != 1 {
 					t.Fatal(r.Message)
 				}

@@ -54,7 +54,7 @@ func TestRemoteTarget(t *testing.T) {
 	app := &App{ctx: t.Context()}
 	first := srv.URL + "/repos/alice"
 	task := tasks.Task{Name: "remote", Source: t.TempDir(), TargetKind: tasks.TargetRemote, Destination: first + "-2", Algorithm: "lz77"}
-	got := app.LoginRemote(srv.URL+"/", "alice", password, cert)
+	got := app.loginTest(srv.URL+"/", "alice", password, cert)
 	if got.Code != 0 || !slices.Equal(got.Targets, []string{first, task.Destination}) {
 		t.Fatalf("LoginRemote() = %+v, want both repositories", got)
 	}
@@ -69,7 +69,7 @@ func TestRemoteTarget(t *testing.T) {
 	if app.ListRemoteRepositories().Code == 0 {
 		t.Fatal("expired session was reused")
 	}
-	if r := app.LoginRemote(srv.URL, "bob", password, cert); r.Code != 0 || slices.Contains(r.Targets, task.Destination) {
+	if r := app.loginTest(srv.URL, "bob", password, cert); r.Code != 0 || slices.Contains(r.Targets, task.Destination) {
 		t.Fatalf("LoginRemote() = %+v, want only bob's repositories", r)
 	}
 	if app.SaveTask(task.Name, task).Code == 0 {
@@ -78,7 +78,7 @@ func TestRemoteTarget(t *testing.T) {
 	if app.OpenRemoteRepository(task.Destination).Code != int(errs.RemoteLoginRequired) {
 		t.Fatal("previous account's repository was still accessible")
 	}
-	bad := app.LoginRemote(srv.URL, "alice", "wrong", cert)
+	bad := app.loginTest(srv.URL, "alice", "wrong", cert)
 	if bad.Code == 0 || app.ListRemoteRepositories().Code == 0 {
 		t.Fatal("failed login retained the old session")
 	}
@@ -118,14 +118,14 @@ func TestRemoteRejectsUnsafeConnections(t *testing.T) {
 	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	app := &App{ctx: t.Context()}
 	for _, addr := range []string{"http://example.org", "https://u:pw@example.org", srv.URL + "?token=secret", srv.URL + "#fragment", srv.URL + "/repos/abc"} {
-		if got := app.LoginRemote(addr, "alice", "example", cert); got.Code != int(errs.InvalidArgument) || strings.Contains(got.Message, addr) {
+		if got := app.loginTest(addr, "alice", "example", cert); got.Code != int(errs.InvalidArgument) || strings.Contains(got.Message, addr) {
 			t.Fatalf("unexpected URL result: %v", got.Code)
 		}
 	}
-	if got := app.LoginRemote(srv.URL, "alice", "example", ""); got.Code == 0 || !strings.Contains(got.Message, "证书") {
+	if got := app.loginTest(srv.URL, "alice", "example", ""); got.Code == 0 || !strings.Contains(got.Message, "证书") {
 		t.Fatal("untrusted certificate not rejected")
 	}
-	if got := app.LoginRemote(srv.URL, "alice", "example", cert); got.Code == 0 || redirected.Load() {
+	if got := app.loginTest(srv.URL, "alice", "example", cert); got.Code == 0 || redirected.Load() {
 		t.Fatal("login followed redirect")
 	}
 }
