@@ -121,11 +121,9 @@ func writeFixture(t *testing.T, path string, data []byte) {
 	}
 }
 
-func TestRemoteBackupVersions(t *testing.T) {
-	data, src := t.TempDir(), t.TempDir()
-	login, pass := rand.Text(), rand.Text()
-	srv, probe := startRemoteService(t, data, pass)
-	body, _ := json.Marshal(map[string]string{"username": "alice", "password": login})
+func registerRemoteAccount(t *testing.T, srv *httptest.Server, username, password string) {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"username": username, "password": password})
 	res, err := srv.Client().Post(srv.URL+"/auth/register", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -134,6 +132,13 @@ func TestRemoteBackupVersions(t *testing.T) {
 	if res.StatusCode != http.StatusCreated {
 		t.Fatal(res.Status)
 	}
+}
+
+func TestRemoteBackupVersions(t *testing.T) {
+	data, src := t.TempDir(), t.TempDir()
+	login, pass := rand.Text(), rand.Text()
+	srv, probe := startRemoteService(t, data, pass)
+	registerRemoteAccount(t, srv, "alice", login)
 	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	open := func() (*App, string) {
 		t.Helper()
