@@ -58,7 +58,6 @@ export class ApiError extends Error {
   constructor(code: number, message?: string) {
     super(message ?? '未知错误')
     this.code = code
-    if (code === ErrCode.RemoteLoginRequired) clearAccount()
   }
 }
 
@@ -136,10 +135,17 @@ export async function registerRemote(username: string, email: string, phone: str
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
+export async function restoreAccount() {
+  const r = await app.GetAccount()
+  if (r.targets?.length) account.value = { profile: r.profile, targets: r.targets }
+}
+
 export async function loginRemote(username: string, password: string) {
-  clearAccount()
   const r = await app.LoginRemote(username, password)
-  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  if (r.code !== 0) {
+    clearAccount()
+    throw new ApiError(r.code, r.message)
+  }
   account.value = { profile: r.profile, targets: r.targets ?? [] }
 }
 
@@ -153,14 +159,15 @@ export async function updateProfile(profile: Profile) {
 export async function listRemoteRepositories() {
   const session = account.value
   const r = await app.ListRemoteRepositories()
+  if (session === account.value && r.code === ErrCode.RemoteLoginRequired) clearAccount()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   if (session && session === account.value) account.value = { ...session, targets: r.targets ?? [] }
   return r.targets ?? []
 }
 
 export async function logoutRemote() {
-  clearAccount()
   const r = await app.LogoutRemote()
+  clearAccount()
   if (r.code !== 0 && r.code !== ErrCode.RemoteLoginRequired) throw new ApiError(r.code, r.message)
 }
 

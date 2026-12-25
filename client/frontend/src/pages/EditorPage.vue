@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
 import { loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
@@ -218,6 +219,7 @@ function checkPath(key: 'source' | 'dir') {
 
 // 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
 async function save() {
+  const owner = activeTarget.value
   if (checkingPath.value) return
   const bad = tabs.findIndex((t) => !validate(t.key, false))
   if (bad >= 0) {
@@ -251,7 +253,9 @@ async function save() {
     saveError.value = e instanceof Error ? e.message : String(e)
     return
   }
+  if (owner !== activeTarget.value) return
   await loadTasks()
+  if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
   currentPage.value = 'home'
 }

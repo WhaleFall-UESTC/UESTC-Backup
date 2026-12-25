@@ -6,7 +6,7 @@ import { modalBusy } from '../store/modal'
 import { notify } from '../store/notices'
 import UserAvatar from './UserAvatar.vue'
 
-const emit = defineEmits<{ close: []; authenticated: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const editing = computed(() => !!account.value)
 const signup = ref(false)
 const username = ref(account.value?.profile.username ?? '')
@@ -107,7 +107,6 @@ async function submit() {
     modalBusy.value = false
   }
   emit('close')
-  if (!saving) emit('authenticated')
   notify('ok', saving ? '已保存个人资料' : '已登录 ' + account.value?.profile.username)
 }
 

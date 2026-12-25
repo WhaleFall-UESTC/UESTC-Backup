@@ -1,18 +1,13 @@
-<script lang="ts">
-const verifyJobs = new Map<string, import('../api').Task>()
-</script>
-
 <script setup lang="ts">
-import { computed, markRaw, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import * as api from '../api'
 import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
-import AccountDialog from '../components/AccountDialog.vue'
-import { account } from '../store/account'
+import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
 import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
-import { currentJob, lastJob } from '../store/jobs'
+import { currentJob, lastJob, verifyJobs } from '../store/jobs'
 import { notify } from '../store/notices'
 import { openModal, closeModal } from '../store/modal'
 import TaskCard from '../components/TaskCard.vue'
@@ -50,15 +45,17 @@ async function askBackup(t: Task) {
   const remote = targetKind(t) === 'remote_repository'
   if (targetKind(t) !== 'archive' || t.encrypted) {
     if (remote) {
-      const login = () => openModal(markRaw(AccountDialog), { onAuthenticated: () => askBackup(t) })
-      if (!account.value) return login()
+      const owner = activeTarget.value
+      if (!owner) return
       try {
-        if (!(await api.listRemoteRepositories()).includes(t.destination)) {
+        const targets = await api.listRemoteRepositories()
+        if (owner !== activeTarget.value) return
+        if (!targets.includes(t.destination)) {
           notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
           return
         }
       } catch (e) {
-        if (e instanceof ApiError && e.code === ErrCode.RemoteLoginRequired) return login()
+        if (owner !== activeTarget.value) return
         notify('fail', '无法连接远端仓库', e instanceof Error ? e.message : String(e))
         return
       }
@@ -77,9 +74,11 @@ async function askBackup(t: Task) {
 }
 
 async function startBackup(t: Task, password: string) {
+  const owner = activeTarget.value
   try {
     await api.startBackup(t.name, password)
   } catch (e) {
+    if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
     } else {
@@ -129,11 +128,14 @@ function maybeRetryVerify(s: Snapshot | null) {
 watch(lastJob, maybeRetryVerify, { immediate: true })
 
 async function startVerify(t: Task, password: string) {
+  const owner = activeTarget.value
   try {
     const id = await api.startVerify(t.destination, password)
+    if (owner !== activeTarget.value) return
     verifyJobs.set(id, t)
     maybeRetryVerify(lastJob.value)
   } catch (e) {
+    if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
     } else {

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import * as api from '../api'
 import type { Task } from '../api'
 import { targetKind } from '../task-target'
+import { activeTarget } from '../store/account'
 import { loadTasks, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 
@@ -15,17 +16,21 @@ const error = ref('')
 
 async function confirmDelete() {
   if (deleting.value) return
+  const owner = activeTarget.value
   deleting.value = true
   error.value = ''
   try {
     await api.deleteTask(props.task.name, removeArchive.value)
+    if (owner !== activeTarget.value) return
     tasks.value = tasks.value.filter((item) => item.id !== props.task.id)
     notify('cancel', '已删除')
     emit('close')
   } catch (e) {
+    if (owner !== activeTarget.value) return
     const message = e instanceof Error ? e.message : String(e)
     if (removeArchive.value) {
       await loadTasks().catch(() => {})
+      if (owner !== activeTarget.value) return
       if (!tasks.value.some((item) => item.name === props.task.name)) {
         notify('fail', '归档删除失败', message)
         emit('close')

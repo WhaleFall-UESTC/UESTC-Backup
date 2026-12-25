@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
-import { clearAccount } from './account'
+import { activeTarget } from './account'
 import * as api from '../api'
 import type { Snapshot } from '../api'
 import { fmtSize, fmtDur, kindLabel } from '../format'
@@ -12,12 +12,14 @@ import { notify } from './notices'
 export const currentJob = ref<Snapshot | null>(null)
 export const lastJob = ref<Snapshot | null>(null)
 
-function apply(s: Snapshot) {
+export const verifyJobs = new Map<string, api.Task>()
+
+function apply(s: Snapshot, owner = '') {
+  if (owner !== activeTarget.value) return
   if (s.state === 'running') {
     currentJob.value = s
     return
   }
-  if (s.result?.code === api.ErrCode.RemoteLoginRequired) clearAccount()
   if (currentJob.value?.id === s.id) currentJob.value = null
   lastJob.value = s
   if (s.kind === 'backup' && tasks.value.some((t) => t.id === s.task_id && t.schedule)) {
@@ -84,14 +86,27 @@ let inited = false
 export function initJobs() {
   if (inited) return
   inited = true
-  EventsOn('schedule:error', (message: string) => notify('fail', '定时备份无法运行', message))
-  EventsOn('job:progress', (s: Snapshot) => apply(s))
-  EventsOn('job:finished', (s: Snapshot) => apply(s))
+  EventsOn('schedule:error', (message: string, owner: string) => {
+    if (owner === activeTarget.value) notify('fail', '定时备份无法运行', message)
+  })
+  EventsOn('job:progress', apply)
+  EventsOn('job:finished', apply)
+}
+
+let latestRequest = 0
+
+export function loadJobs() {
+  const request = ++latestRequest
+  currentJob.value = null
+  lastJob.value = null
+  verifyJobs.clear()
   api.getJobs().then((snaps) => {
     // 恢复查询和事件在赛跑，已经有更新的快照就别盖掉
-    if (currentJob.value) return
+    if (request !== latestRequest || currentJob.value || lastJob.value) return
     const running = snaps.find((s) => s.state === 'running')
     if (running) currentJob.value = running
     else if (!lastJob.value && snaps.length) lastJob.value = snaps[snaps.length - 1]
-  }).catch((e) => notify('warn', '作业状态读不出来', e instanceof Error ? e.message : String(e)))
+  }).catch((e) => {
+    if (request === latestRequest) notify('warn', '作业状态读不出来', e instanceof Error ? e.message : String(e))
+  })
 }

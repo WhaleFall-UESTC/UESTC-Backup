@@ -16,13 +16,13 @@ export async function loadHistory(): Promise<RunRecord[]> {
   historyError.value = ''
   try {
     const records = await api.listHistory()
-    if (request === latestRequest) {
-      history.value = records
-      applyHistory(records)
-    }
+    if (request !== latestRequest) return []
+    history.value = records
+    applyHistory(records)
     return records
   } catch (e) {
-    if (request === latestRequest) historyError.value = e instanceof Error ? e.message : String(e)
+    if (request !== latestRequest) return []
+    historyError.value = e instanceof Error ? e.message : String(e)
     throw e
   } finally {
     if (request === latestRequest) historyLoading.value = false

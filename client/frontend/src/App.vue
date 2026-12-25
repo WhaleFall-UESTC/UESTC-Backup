@@ -9,9 +9,9 @@ import HistoryPage from './pages/HistoryPage.vue'
 import NoticeHub from './components/NoticeHub.vue'
 import AccountCard from './components/AccountCard.vue'
 import ModalHost from './components/ModalHost.vue'
-import { initJobs, currentJob } from './store/jobs'
-import { loadTasks, taskByName } from './store/tasks'
-import { loadHistory } from './store/history'
+import { currentJob } from './store/jobs'
+import { taskByName } from './store/tasks'
+import { initWorkspace } from './store/workspace'
 import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
@@ -72,9 +72,7 @@ function cancelJob() {
 }
 
 onMounted(() => {
-  initJobs()
-  loadTasks().catch((e: ApiError) => notify('fail', '任务文件读不出来', e.message))
-  loadHistory().catch((e: ApiError) => notify('fail', '运行记录读不出来', e.message))
+  initWorkspace().catch((e) => notify('fail', '账号状态读不出来', e instanceof Error ? e.message : String(e)))
 })
 </script>
 
