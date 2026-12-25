@@ -103,7 +103,7 @@ class Compose:
         if override is not None:
             files.extend(["-f", str(override)])
         elif self.override.is_file():
-            files.extend(["-f", str(override)])
+            files.extend(["-f", str(self.override)])
         return self.docker(
             "compose", "-p", self.project, *files, *args, timeout=timeout, capture=capture,
         )
