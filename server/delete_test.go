@@ -53,6 +53,7 @@ func TestRepositoryDeleteVersion(t *testing.T) {
 	s.request(t, "GET", "/blocks/"+old, nil, 200)
 	s.request(t, "GET", "/blocks/"+shared, nil, 200)
 	s.server.Close()
+	s.store.Close()
 	s = startServer(t, dir).login(t, "test")
 	s.request(t, "DELETE", path, nil, 204)
 	s.request(t, "GET", path, nil, 404)

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -27,6 +28,10 @@ func newRouter(s *Store) *gin.Engine {
 	router.RedirectTrailingSlash = false
 	router.HandleMethodNotAllowed = true
 	readRoute(router, "/healthz", func(c *gin.Context) {
+		if err := s.db.PingContext(c.Request.Context()); err != nil {
+			c.Status(http.StatusServiceUnavailable)
+			return
+		}
 		c.String(http.StatusOK, "OK")
 	})
 	router.POST("/auth/register", gin.WrapF(s.registerUser))
@@ -73,17 +78,11 @@ func main() {
 	cert := flag.String("cert", "certs/server.crt", "服务端证书链")
 	key := flag.String("key", "certs/server.key", "服务端证书私钥")
 	flag.Parse()
-	store, err := NewStore(*data)
-	if err != nil {
-		log.Fatal(err)
-	}
-	lock, err := prepareStorage(store.dir)
+	store, err := openStore(*data, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)
 	}
 	err = newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key)
-	if lock != nil {
-		_ = lock.Close()
-	}
+	store.Close()
 	log.Fatal(err)
 }

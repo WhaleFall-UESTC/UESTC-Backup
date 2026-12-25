@@ -2,13 +2,13 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"maps"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -16,11 +16,6 @@ import (
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
-}
-
-type session struct {
-	repo    string
-	expires time.Time
 }
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
@@ -54,7 +49,7 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	repo, err := s.authenticate(c.Username, c.Password)
+	repo, err := s.authenticate(r.Context(), c.Username, c.Password)
 	if errors.Is(err, errCredentials) {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
@@ -64,11 +59,13 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := rand.Text()
-	now := time.Now()
-	s.mu.Lock()
-	maps.DeleteFunc(s.sessions, func(_ string, item session) bool { return !now.Before(item.expires) })
-	s.sessions[token] = session{repo: repo, expires: now.Add(8 * time.Hour)}
-	s.mu.Unlock()
+	digest := sha256.Sum256([]byte(token))
+	_, err = s.db.ExecContext(r.Context(), `WITH expired AS (DELETE FROM sessions WHERE expires_at<=now())
+		INSERT INTO sessions(token_hash,repo_id,expires_at) VALUES ($1,$2,now()+interval '8 hours')`, digest[:], repo)
+	if err != nil {
+		http.Error(w, "session unavailable", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
 }
@@ -76,19 +73,25 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 func (s *Store) sessionRepo(w http.ResponseWriter, r *http.Request, revoke bool) string {
 	w.Header().Set("Cache-Control", "no-store")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.mu.Lock()
-	item, found := s.sessions[token]
-	valid := ok && found && len(r.Header.Values("Authorization")) == 1 && time.Now().Before(item.expires)
-	if valid && revoke {
-		delete(s.sessions, token)
+	var repo string
+	if ok && len(r.Header.Values("Authorization")) == 1 {
+		digest := sha256.Sum256([]byte(token))
+		query := "SELECT repo_id FROM sessions WHERE token_hash=$1 AND expires_at>now()"
+		if revoke {
+			query = "DELETE FROM sessions WHERE token_hash=$1 AND expires_at>now() RETURNING repo_id"
+		}
+		err := s.db.QueryRowContext(r.Context(), query, digest[:]).Scan(&repo)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "session unavailable", http.StatusInternalServerError)
+			return ""
+		}
 	}
-	s.mu.Unlock()
-	if !valid {
+	if repo == "" {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		http.Error(w, "login required", http.StatusUnauthorized)
 		return ""
 	}
-	return item.repo
+	return repo
 }
 
 func (s *Store) logout(w http.ResponseWriter, r *http.Request) {
