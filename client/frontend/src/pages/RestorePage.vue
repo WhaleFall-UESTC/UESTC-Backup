@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import * as api from '../api'
 import type { ArchiveInfo, Task } from '../api'
-import { targetKind, targetLabels } from '../task-target'
+import { account } from '../store/account'
+import { displayPath, targetKind, targetLabels } from '../task-target'
 import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob } from '../store/jobs'
@@ -56,7 +57,10 @@ const nextLabel = computed(() => {
   if (loading.value) return '正在处理…'
   return step.value === 'options' ? '开始还原' : '继续'
 })
-const displayedRemotePath = computed(() => remoteLoginPath.value || remoteTarget.value)
+
+watch([remotePath, processing, () => account.value?.targets], ([path, busy, targets]) => {
+  if (path && !busy && !targets?.includes(path)) backToSources()
+})
 
 function taskInfoText(name: string): string {
   const info = taskInfo.value[name]
@@ -85,6 +89,10 @@ function askDeleteVersion() {
 function openTask(task: Task) {
   if (choosing.value) return
   const kind = targetKind(task)
+  if (kind === 'remote_repository' && account.value && !account.value.targets.includes(task.destination)) {
+    notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
+    return
+  }
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
   else void openRepository(task.destination, kind === 'remote_repository')
 }
@@ -179,7 +187,7 @@ onMounted(() => {
           <span class="entry-icon sky"><svg class="ico"><use :href="targetIcons[targetKind(task)]" /></svg></span>
           <span class="entry-text">
             <h3>{{ task.name }}<span v-if="task.encrypted" class="tag">已加密</span></h3>
-            <p class="path" :title="task.destination">{{ task.destination }}</p>
+            <p class="path" :title="displayPath(task.destination)">{{ displayPath(task.destination) }}</p>
             <p class="hint">{{ targetKind(task) === 'archive' ? taskInfoText(task.name) : targetLabels[targetKind(task)] }}</p>
           </span>
           <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>{{ targetKind(task) === 'remote_repository' ? '打开' : '开始' }}</span>
@@ -197,7 +205,7 @@ onMounted(() => {
         </button>
         <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="openRemote()">
           <span class="entry-icon"><svg class="ico"><use href="#i-database" /></svg></span>
-          <span class="entry-text"><strong>从远端仓库还原</strong><span class="hint block">登录并选择仓库</span></span>
+          <span class="entry-text"><strong>从远端仓库还原</strong><span class="hint block">{{ account ? '选择当前账号的仓库' : '登录并选择仓库' }}</span></span>
         </button>
       </div>
     </div>
@@ -209,7 +217,6 @@ onMounted(() => {
       <div class="card card-body">
         <RemoteTarget :key="remotePickerKey" v-model="remoteTarget" :fixed="remoteLoginPath" />
       </div>
-      <p v-if="displayedRemotePath" class="path" :title="displayedRemotePath">{{ displayedRemotePath }}</p>
       <div class="form-actions">
         <button type="button" class="btn secondary" :disabled="loading" @click="backToSources">返回</button>
         <button type="button" class="btn primary" :disabled="!remoteTarget || loading" @click="openRepository(remoteTarget, true)">
@@ -234,7 +241,7 @@ onMounted(() => {
     <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-if="repository" v-show="step === 'version'" class="flow-body">
         <h2 class="page-title">选择仓库版本</h2>
-        <p class="path" :title="repository.path">{{ repository.path }}</p>
+        <p class="path" :title="displayPath(repository.path)">{{ displayPath(repository.path) }}</p>
         <p v-if="!versions.length" class="hint">暂无备份版本</p>
         <div v-else class="choice-stack version-list" role="group" aria-label="备份版本">
           <label v-for="(version, index) in versions" :key="version.id" class="opt">

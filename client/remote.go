@@ -5,19 +5,30 @@ import (
 	"slices"
 
 	"client/internal/errs"
+	"client/internal/manager"
 	"client/internal/tasks"
 )
 
-// RemoteReply 只向界面返回可选目标，令牌留在 Go 进程
+// RemoteReply 只向界面返回资料与仓库，令牌留在 Go 进程
 type RemoteReply struct {
 	Reply
-	Targets []string `json:"targets"`
+	Profile manager.Profile `json:"profile"`
+	Targets []string        `json:"targets"`
 }
 
-// LoginRemote 登录 HTTPS 服务并列举当前账号的仓库
-func (a *App) LoginRemote(address, username, password, certificate string) RemoteReply {
-	targets, err := a.remote.Login(a.ctx, address, username, password, certificate)
-	return RemoteReply{Reply: reply(err), Targets: targets}
+func (a *App) RegisterRemote(username, email, phone, password string) Reply {
+	p := manager.Profile{Username: username, Email: email, Phone: phone}
+	return reply(manager.Register(a.ctx, a.remoteOrigin, a.remoteCert, p, password))
+}
+
+func (a *App) LoginRemote(username, password string) RemoteReply {
+	targets, p, err := a.remote.Login(a.ctx, a.remoteOrigin, username, password, a.remoteCert)
+	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
+}
+
+func (a *App) UpdateProfile(p manager.Profile) RemoteReply {
+	saved, err := a.remote.UpdateProfile(a.ctx, p)
+	return RemoteReply{Reply: reply(err), Profile: saved}
 }
 
 // ListRemoteRepositories 使用当前会话刷新远端仓库
@@ -26,9 +37,8 @@ func (a *App) ListRemoteRepositories() RemoteReply {
 	return RemoteReply{Reply: reply(err), Targets: targets}
 }
 
-// ForgetRemote 切换账号时清除本机登录状态
-func (a *App) ForgetRemote() {
-	a.remote.Forget()
+func (a *App) LogoutRemote() Reply {
+	return reply(a.remote.Logout(a.ctx))
 }
 
 // OpenRemoteRepository 列出当前账号选定仓库中已发布的版本

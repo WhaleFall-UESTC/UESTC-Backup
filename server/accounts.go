@@ -9,7 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"io/fs"
+	"strings"
 )
 
 var errCredentials = errors.New("invalid credentials")
@@ -30,27 +30,38 @@ func passwordHash(password string, salt []byte) ([]byte, error) {
 }
 
 func (s *Store) register(ctx context.Context, name, password string) error {
+	return s.createAccount(ctx, profile{Username: name, Avatar: defaultAvatar}, password)
+}
+
+func (s *Store) createAccount(ctx context.Context, p profile, password string) error {
 	salt := make([]byte, 16)
 	rand.Read(salt)
 	hash, err := passwordHash(password, salt)
 	if err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO accounts(name_key,salt,password_hash,repo_id)
-		VALUES ($1,$2,$3,$4) ON CONFLICT (name_key) DO NOTHING`, accountKey(name), salt, hash, randomID())
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	n, err := result.RowsAffected()
-	if err == nil && n == 0 {
-		return fs.ErrExist
+	defer func() { _ = tx.Rollback() }()
+	repo := randomID()
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(name_key,salt,password_hash,repo_id)
+ VALUES ($1,$2,$3,$4)`, accountKey(p.Username), salt, hash, repo)
+	if err != nil {
+		return accountError(err)
 	}
-	return err
+	return saveProfile(ctx, tx, repo, p)
 }
 
 func (s *Store) authenticate(ctx context.Context, name, password string) (string, error) {
 	var a account
-	err := s.db.QueryRowContext(ctx, "SELECT repo_id,salt,password_hash FROM accounts WHERE name_key=$1", accountKey(name)).Scan(&a.Repo, &a.Salt, &a.Hash)
+	alias := name
+	if strings.Contains(name, "@") {
+		alias = strings.ToLower(name)
+	}
+	err := s.db.QueryRowContext(ctx, `SELECT repo_id,salt,password_hash FROM accounts JOIN account_logins USING (repo_id)
+ WHERE login_key IN ($1,$2) ORDER BY (login_key=$1) DESC LIMIT 1`, accountKey(name), accountKey(alias)).Scan(&a.Repo, &a.Salt, &a.Hash)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		// 未注册的用户名也走一次口令计算

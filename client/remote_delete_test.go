@@ -24,7 +24,7 @@ func TestRemoteDeleteAndRetention(t *testing.T) {
 	registerRemoteAccount(t, srv.Client(), srv.URL, "alice", login)
 	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	app := &App{ctx: t.Context()}
-	reply := app.LoginRemote(srv.URL, "alice", login, cert)
+	reply := app.loginTest(srv.URL, "alice", login, cert)
 	if reply.Code != 0 || len(reply.Targets) != 1 {
 		t.Fatal(reply.Message)
 	}

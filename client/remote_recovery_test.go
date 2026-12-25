@@ -114,7 +114,7 @@ func runRecoveryClient(t *testing.T) {
 	if list := app.ListHistory(); list.Code != 0 || len(list.History) != 0 {
 		t.Fatal("expected empty history")
 	}
-	r := app.LoginRemote(login.Address, login.User, login.Password, login.Certificate)
+	r := app.loginTest(login.Address, login.User, login.Password, login.Certificate)
 	if r.Code != 0 || len(r.Targets) != 1 {
 		t.Fatalf("LoginRemote() = %d, %s, want one repository", r.Code, r.Message)
 	}

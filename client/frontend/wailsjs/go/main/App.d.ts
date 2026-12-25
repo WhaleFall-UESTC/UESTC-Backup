@@ -20,8 +20,6 @@ export function DeleteRepositoryVersion(arg1:string,arg2:string,arg3:string):Pro
 
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
-export function ForgetRemote():Promise<void>;
-
 export function GetAppInfo():Promise<main.AppInfoReply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
@@ -36,7 +34,9 @@ export function ListRemoteRepositories():Promise<main.RemoteReply>;
 
 export function ListTasks():Promise<main.TasksReply>;
 
-export function LoginRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.RemoteReply>;
+export function LoginRemote(arg1:string,arg2:string):Promise<main.RemoteReply>;
+
+export function LogoutRemote():Promise<main.Reply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
 
@@ -54,6 +54,8 @@ export function PreviewBackup(arg1:string,arg2:backup.Filter):Promise<main.Filte
 
 export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<main.RepositoryReply>;
 
+export function RegisterRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.Reply>;
+
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 
 export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
@@ -69,3 +71,5 @@ export function StartRepositoryVerify(arg1:string,arg2:string,arg3:string):Promi
 export function StartRestore(arg1:string,arg2:string,arg3:string,arg4:number,arg5:Array<string>):Promise<main.JobReply>;
 
 export function StartVerify(arg1:string,arg2:string):Promise<main.JobReply>;
+
+export function UpdateProfile(arg1:manager.Profile):Promise<main.RemoteReply>;

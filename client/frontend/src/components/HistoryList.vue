@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { displayPath } from '../task-target'
 import { computed, ref } from 'vue'
 import type { RunRecord } from '../api'
 import { fmtDur, fmtSize, fmtTime, kindLabel } from '../format'
@@ -52,8 +53,8 @@ const summaries = computed(() =>
           <div><dt>类型</dt><dd>{{ kindLabel(item.run.kind) }}</dd></div>
           <div>
             <dt>{{ item.run.kind === 'backup' ? '任务' : '归档' }}</dt>
-            <dd class="path" :title="item.run.kind === 'backup' ? item.run.task : item.run.archive">
-              {{ item.run.kind === 'backup' ? item.run.task : item.run.archive }}
+            <dd class="path" :title="item.run.kind === 'backup' ? item.run.task : displayPath(item.run.archive ?? '')">
+              {{ item.run.kind === 'backup' ? item.run.task : displayPath(item.run.archive ?? '') }}
             </dd>
           </div>
           <div><dt>文件</dt><dd>{{ item.run.files }} 个，{{ fmtSize(item.run.bytes) }}</dd></div>

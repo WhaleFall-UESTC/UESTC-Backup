@@ -175,7 +175,7 @@ func TestRemoteBackupVersions(t *testing.T) {
 			t.Setenv(k, cfg)
 		}
 		app := &App{ctx: t.Context()}
-		reply := app.LoginRemote(srv.URL, "alice", login, cert)
+		reply := app.loginTest(srv.URL, "alice", login, cert)
 		if reply.Code != 0 || len(reply.Targets) != 1 {
 			t.Fatal(reply.Message)
 		}
