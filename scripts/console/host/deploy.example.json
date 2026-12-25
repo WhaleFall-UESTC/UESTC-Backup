@@ -1,0 +1,5 @@
+{
+    "compose_file": "/srv/uestc-backup/compose.yaml",
+    "project": "uestc-backup",
+    "service": "backup"
+}

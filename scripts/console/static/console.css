@@ -1,0 +1,44 @@
+:root {
+    color-scheme: light;
+    font: 16px/1.55 system-ui, sans-serif;
+    color: #142b30;
+    background: #f2f6f5;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem max(1.25rem, calc((100vw - 69rem) / 2));
+    border-bottom: 1px solid #cadbd7;
+    background: #fff;
+}
+header a { color: inherit; font-weight: 750; text-decoration: none; }
+main { max-width: 71.5rem; margin: auto; padding: 1.5rem 1.25rem 3rem; }
+h1 { margin: 0 0 1.25rem; font-size: clamp(1.65rem, 4vw, 2.5rem); }
+h2 { margin: 0 0 .65rem; font-size: 1.12rem; }
+p, dl { margin: .6rem 0 1rem; }
+dt { font-weight: 650; }
+dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+a { color: #096452; text-underline-offset: .15em; }
+.overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.card { background: #fff; padding: 1.2rem; border: 1px solid #cadbd7; border-radius: .7rem; margin-bottom: 1rem; min-width: 0; }
+.compact { max-width: 32rem; margin: 2rem auto; padding: clamp(1.2rem, 4vw, 2rem); }
+.fields { display: grid; gap: 1rem; }
+.fields button { justify-self: start; }
+.actions { display: flex; align-items: center; gap: 1rem; }
+input:not([type=hidden]), button { font: inherit; padding: .5rem .75rem; border-radius: .35rem; }
+input:not([type=hidden]) { display: block; margin-top: .25rem; width: 100%; border: 1px solid #718e88; }
+button { cursor: pointer; border: 1px solid #096452; color: #fff; background: #096452; }
+button.secondary { color: #096452; background: #fff; }
+:focus-visible { outline: 2px solid #1947a5; outline-offset: 2px; }
+.notice { color: #084d41; background: #e4f2ef; border-radius: .35rem; padding: .55rem .75rem; }
+.notice.bad { color: #7e1f15; background: #fceeea; }
+.scroll { overflow-x: auto; }
+table { width: 100%; text-align: left; border-collapse: collapse; }
+td, th { border-bottom: 1px solid #dce7e4; padding: .65rem; }
+td code { display: block; overflow-wrap: anywhere; min-width: 10rem; }
+td a { white-space: nowrap; }

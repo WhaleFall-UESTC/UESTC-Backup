@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% set phases = {
+    'queued': '等待开始', 'inspecting': '读取当前镜像', 'pulling': '拉取镜像',
+    'recreating': '重建应用容器', 'checking': '检查 HTTPS 健康状态和运行镜像'
+} %}
+{% set results = {'running': '进行中', 'success': '成功', 'failed': '失败', 'interrupted': '已中断'} %}
+{% block content %}
+<h1>部署控制台</h1>
+<div class="overview">
+    <section class="card">
+        <h2>当前应用</h2>
+        {% if current is none %}
+        <p class="notice bad">无法读取应用容器。</p>
+        {% elif current.status == 'absent' %}
+        <p>应用容器未创建。</p>
+        {% else %}
+        <p>{{ '运行中' if current.status == 'running' else '已停止' }}</p>
+        <dl>
+            {% for release in releases if release.digest == current.digest and release.tag == current.revision %}
+            <dt>版本</dt><dd>v{{ release.id }}</dd>
+            {% endfor %}
+            {% if current.revision %}<dt>提交 SHA</dt><dd><code>{{ current.revision }}</code></dd>{% endif %}
+            <dt>镜像摘要</dt><dd><code>{{ current.digest or '未识别到项目镜像摘要' }}</code></dd>
+        </dl>
+        {% if not current.digest and current.image_id %}
+        <dl><dt>本地镜像 ID</dt><dd><code>{{ current.image_id }}</code></dd></dl>
+        {% endif %}
+        {% endif %}
+    </section>
+    <section class="card">
+        <h2>最近部署</h2>
+        {% if latest %}
+        <p class="notice {{ 'bad' if latest.result in ('failed', 'interrupted') else '' }}" role="status">
+            {{ results[latest.result] }} · {{ phases[latest.phase] }}
+        </p>
+        <dl><dt>目标镜像摘要</dt><dd><code>{{ latest.target_digest }}</code></dd></dl>
+        {% if latest.previous_digest and latest.result in ('failed', 'interrupted')
+              and (not current or current.status != 'running' or current.digest != latest.previous_digest) %}
+        <a href="{{ url_for('confirm', source='previous', target_id=latest.id) }}">确认部署上一镜像</a>
+        {% endif %}
+        {% else %}
+        <p>暂无部署记录。</p>
+        {% endif %}
+    </section>
+</div>
+<section class="card">
+    <h2>GHCR 已发布版本</h2>
+    {% if catalog_error %}<p class="notice bad">暂时无法读取 GHCR，页面保留上次读取的版本。</p>{% endif %}
+    {% if releases %}
+    <div class="scroll">
+        <table>
+            <thead><tr><th>版本</th><th>提交 SHA</th><th>发布时间（北京时间）</th><th>操作</th></tr></thead>
+            <tbody>
+                {% for release in releases %}
+                <tr>
+                    <th scope="row">v{{ release.id }}</th>
+                    <td><code>{{ release.tag }}</code></td>
+                    <td>{{ release.published|beijing }}</td>
+                    <td>
+                        {% if active %}
+                        <span>部署中</span>
+                        {% else %}
+                        <a href="{{ url_for('confirm', source='release', target_id=release.id) }}">选择版本</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>暂无可选版本。</p>
+    {% endif %}
+</section>
+{% if jobs %}
+<section class="card">
+    <h2>部署记录</h2>
+    <div class="scroll">
+        <table>
+            <thead><tr><th>开始时间（北京时间）</th><th>目标镜像摘要</th><th>原镜像</th><th>结果</th></tr></thead>
+            <tbody>
+                {% for job in jobs %}
+                <tr>
+                    <td>{{ job.started|beijing }}</td>
+                    <td><code>{{ job.target_digest }}</code></td>
+                    <td><code>{{ job.previous_digest or job.previous_image_id or '未知' }}</code></td>
+                    <td>{{ results[job.result] }} · {{ phases[job.phase] }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,128 @@
+#!/usr/bin/python3 -I
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+REPOSITORY = "ghcr.io/whalefall-uestc/uestc-backup-server"
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+REVISION = re.compile(r"[0-9a-f]{40}")
+CONFIG = Path("/etc/uestc-backup-console/deploy.json")
+STATE = Path("/var/lib/uestc-backup-deploy")
+DOCKER = ("/usr/bin/docker", "-H", "unix:///var/run/docker.sock")
+DOCKER_ENV = {
+    "PATH": "/usr/bin:/bin",
+    "HOME": "/root",
+    "DOCKER_CONFIG": "/etc/uestc-backup-console/docker",
+    "LANG": "C.UTF-8",
+}
+
+
+class Compose:
+    def __init__(self):
+        config = json.loads(CONFIG.read_text(encoding="utf-8"))
+        self.file = Path(config["compose_file"])
+        self.project = config["project"]
+        self.service = config["service"]
+        if not self.file.is_absolute() or not all(
+            re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value) for value in (self.project, self.service)
+        ):
+            raise ValueError("invalid host configuration")
+        self.override = STATE / "image.yaml"
+
+    def docker(self, *args, timeout=8, capture=False):
+        return subprocess.run(
+            (*DOCKER, *args), cwd=self.file.parent, env=DOCKER_ENV,
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=timeout,
+            stdout=subprocess.PIPE if capture else subprocess.DEVNULL, text=True,
+        ).stdout
+
+    def compose(self, *args, override=None, timeout=8, capture=False):
+        files = ["-f", str(self.file)]
+        if override is not None:
+            files.extend(["-f", str(override)])
+        elif self.override.is_file():
+            files.extend(["-f", str(self.override)])
+        return self.docker(
+            "compose", "-p", self.project, *files, *args, timeout=timeout, capture=capture,
+        )
+
+    def inspect(self):
+        ids = self.compose("ps", "--all", "--quiet", self.service, capture=True).split()
+        if not ids:
+            return {"status": "absent"}
+        if len(ids) != 1:
+            raise ValueError("expected one application container")
+        data = self.docker(
+            "inspect", "--type", "container", "--format",
+            "{{.State.Running}} {{.Config.Image}} {{.Image}}", ids[0], capture=True,
+        )
+        running, reference, image_id = data.split()
+        if not DIGEST.fullmatch(image_id):
+            raise ValueError("invalid container image ID")
+        info = self.docker(
+            "image", "inspect", "--format",
+            '{{json (index .Config.Labels "org.opencontainers.image.revision")}}{{println}}{{json .RepoDigests}}',
+            image_id, capture=True,
+        ).splitlines()
+        revision = json.loads(info[0]) or ""
+        digests = json.loads(info[1]) or []
+        prefix = REPOSITORY + "@"
+        pinned = [
+            name.removeprefix(prefix) for name in digests
+            if name.startswith(prefix) and DIGEST.fullmatch(name.removeprefix(prefix))
+        ]
+        expected = reference.removeprefix(prefix)
+        digest = expected if expected in pinned else pinned[0] if len(pinned) == 1 else ""
+        return {
+            "status": "running" if running == "true" else "stopped",
+            "image_id": image_id,
+            "digest": digest,
+            "revision": revision if REVISION.fullmatch(revision) else "",
+        }
+
+    def apply(self, image):
+        with (STATE / "deploy.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            print("pulling", flush=True)
+            self.docker("pull", image, timeout=300)
+            print("recreating", flush=True)
+            with tempfile.NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as f:
+                path = Path(f.name)
+                json.dump({"services": {self.service: {"image": image}}}, f)
+            try:
+                self.compose(
+                    "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate",
+                    self.service, override=path, timeout=120,
+                )
+                os.replace(path, self.override)
+            finally:
+                path.unlink(missing_ok=True)
+
+
+def main():
+    os.umask(0o077)
+    command = sys.stdin.buffer.readline(256).decode("ascii")
+    if command == "inspect\n":
+        print(json.dumps(Compose().inspect()))
+        return 0
+    image = command.removeprefix("apply ").removesuffix("\n")
+    prefix = REPOSITORY + "@"
+    if command != f"apply {image}\n" or not image.startswith(prefix):
+        return 2
+    if not DIGEST.fullmatch(image.removeprefix(prefix)):
+        return 2
+    Compose().apply(image)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
+        sys.exit(1)

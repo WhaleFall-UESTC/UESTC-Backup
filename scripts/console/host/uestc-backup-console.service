@@ -1,0 +1,23 @@
+[Unit]
+Description=UESTC Backup deployment console
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=backup-console
+Group=backup-console
+WorkingDirectory=/opt/uestc-backup-console
+StateDirectory=uestc-backup-console
+StateDirectoryMode=0700
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+LoadCredential=admin.json:/etc/uestc-backup-console/admin.json
+LoadCredential=ghcr_token:/etc/uestc-backup-console/ghcr_token
+ExecStart=/opt/uestc-backup-console/venv/bin/gunicorn --workers 1 --threads 4 --bind 127.0.0.1:18793 --log-level info console:create_app()
+Restart=on-failure
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target
