@@ -50,6 +50,7 @@ onMounted(() => input.value?.focus())
         @input="error = ''"
       />
       <span class="hint">{{ hint }}</span>
+      <span v-if="repository && task.schedule && verb === '备份'" class="hint">备份成功后，本次运行期间可用此口令定时备份。退出应用后需要重新解锁。</span>
       <span v-if="error" class="field-error">{{ error }}</span>
     </div>
     <div class="modal-actions">

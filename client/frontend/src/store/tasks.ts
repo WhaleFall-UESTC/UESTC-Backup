@@ -1,16 +1,30 @@
 import { ref } from 'vue'
 import * as api from '../api'
 import type { RunRecord, Task } from '../api'
+import { fmtTime } from '../format'
 
 export const tasks = ref<Task[]>([])
 export const taskQuery = ref('')
 export const tasksError = ref('')
+const lockedSchedules = ref<string[]>([])
+let latestRequest = 0
+
+export function scheduleStatus(task: Task): string {
+  if (!task.schedule) return ''
+  const next = fmtTime(task.schedule.next_run)
+  return lockedSchedules.value.includes(task.id) ? `${next} · 待解锁` : next
+}
 
 export async function loadTasks() {
+  const request = ++latestRequest
   tasksError.value = ''
   try {
-    tasks.value = await api.listTasks()
+    const result = await api.listTasks()
+    if (request !== latestRequest) return
+    tasks.value = result.tasks
+    lockedSchedules.value = result.locked_schedules
   } catch (e) {
+    if (request !== latestRequest) return
     tasksError.value = e instanceof Error ? e.message : String(e)
     throw e
   }
