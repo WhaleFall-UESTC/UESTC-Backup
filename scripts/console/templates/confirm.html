@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}确认部署{% endblock %}
+{% block content %}
+<section class="card compact">
+    <h1>确认部署{% if target.version %} v{{ target.version }}{% endif %}</h1>
+    <p>应用容器将重建，备份 API 在重启期间可能短暂中断。</p>
+    <dl>
+        {% if target.revision %}<dt>提交 SHA</dt><dd><code>{{ target.revision }}</code></dd>{% endif %}
+        <dt>镜像摘要</dt><dd><code>{{ target.digest }}</code></dd>
+    </dl>
+    <form class="actions" method="post" action="{{ url_for('deploy', source=source, target_id=target_id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="digest" value="{{ target.digest }}">
+        <button type="submit">开始部署</button>
+        <a href="{{ url_for('index') }}">取消</a>
+    </form>
+</section>
+{% endblock %}
