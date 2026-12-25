@@ -22,11 +22,16 @@ import (
 
 // RemoteSession 将令牌限定在一次登录的服务地址，切换账号和刷新仓库串行执行
 type RemoteSession struct {
-	mu      sync.Mutex
-	client  *http.Client
-	server  string
-	token   string
-	targets []string
+	mu         sync.Mutex
+	client     *http.Client
+	server     string
+	token      string
+	targets    []string
+	workspace  Workspace
+	generation uint64
+	passwords  map[scheduledTarget]string
+	profile    Profile
+	OnExpired  func(string)
 }
 
 var remoteID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)

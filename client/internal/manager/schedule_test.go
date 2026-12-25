@@ -160,7 +160,7 @@ func checkScheduleFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"tasks.json", "history.json"} {
-		content, err := os.ReadFile(filepath.Join(dir, name))
+		content, err := os.ReadFile(filepath.Join(dir, "profiles", "guest", name))
 		if err != nil || strings.Contains(string(content), "fixture password") {
 			t.Fatalf("password was persisted or %s could not be read: %v", name, err)
 		}

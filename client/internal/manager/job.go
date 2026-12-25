@@ -57,6 +57,7 @@ type Result struct {
 
 // Snapshot 是作业在某一刻的完整状态，事件和查询发的都是它
 type Snapshot struct {
+	workspace  Workspace
 	ID         string  `json:"id"`
 	Kind       string  `json:"kind"`
 	State      string  `json:"state"`
@@ -81,22 +82,24 @@ var (
 
 // job 是一个作业的可变状态，读写都在 jobsMu 之内
 type job struct {
-	trigger string
-	id      string
-	kind    string
-	taskID  string
-	task    string
-	archive string
-	state   string
-	prog    backup.Progress
-	result  *Result
-	cancel  context.CancelFunc
-	done    chan struct{}
+	workspace Workspace
+	trigger   string
+	id        string
+	kind      string
+	taskID    string
+	task      string
+	archive   string
+	state     string
+	prog      backup.Progress
+	result    *Result
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 // snapshotValue 取一份完整的作业状态，锁内使用；Result 结束后就不再变，可以带到锁外用
 func (j *job) snapshotValue() Snapshot {
 	return Snapshot{
+		workspace:  j.workspace,
 		ID:         j.id,
 		Kind:       j.kind,
 		State:      j.state,
