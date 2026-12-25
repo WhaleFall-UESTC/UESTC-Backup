@@ -145,9 +145,6 @@ func sampleJobResult(src string, readFile func(string) ([]byte, error)) (*Result
 		result.Files++
 	}
 	result.Skipped = len(result.Skips)
-	if result.Skipped > 0 {
-		result.Code = int(errs.PartialBackup)
-	}
 	return result, nil
 }
 
@@ -202,5 +199,55 @@ func TestLocalRepositoryBackupJobFailure(t *testing.T) {
 	s := waitState(t, id)
 	if s.State != StateFailed || s.Result.Code != int(errs.PartialBackup) || s.Result.Skipped != 1 || len(s.Result.Skips) != 1 {
 		t.Fatalf("backup = %+v, result %+v", s, s.Result)
+	}
+}
+func TestBackupPartialResult(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		name := "archive"
+		if local {
+			name = "local"
+		}
+		t.Run(name, func(t *testing.T) {
+			useTempConfig(t)
+			src := flatSource(t, 2)
+			password := ""
+			if local {
+				password = "password"
+				task := tasks.Task{Name: name, Source: src, Destination: t.TempDir(), Algorithm: "none", TargetKind: tasks.TargetLocal}
+				if err := AddTask(task); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				addBackupTask(t, name, src, "")
+			}
+			const skipped = "f0001.txt"
+			removed := false
+			stop := Subscribe(func(s Snapshot) {
+				if s.State == StateRunning && s.TotalFiles == 2 && !removed {
+					removed = true
+					if err := os.Remove(filepath.Join(src, skipped)); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			defer stop()
+			id, err := StartBackup(name, password)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := waitState(t, id)
+			r := s.Result
+			if s.State != StateDone || r == nil || r.Code != int(errs.PartialBackup) ||
+				r.Files != 1 || r.Bytes != 4 || r.Skipped != 1 ||
+				len(r.Skips) != 1 || r.Skips[0].Path != skipped || r.Skips[0].Reason == "" {
+				t.Fatalf("backup = %+v, result = %+v, want partial success with one 4-byte file", s, r)
+			}
+			runs := mustListHistory(t)
+			if len(runs) != 1 || runs[0].State != s.State || runs[0].Code != r.Code ||
+				runs[0].Files != r.Files || runs[0].Bytes != r.Bytes ||
+				runs[0].Skipped != r.Skipped || !reflect.DeepEqual(runs[0].Skips, r.Skips) {
+				t.Fatalf("history = %+v, want backup result %+v", runs, r)
+			}
+		})
 	}
 }
