@@ -26,8 +26,18 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
     -keyout "$work/certs/server.key" -out "$work/certs/server.crt"
 chown -R 65532:65532 "$work/data" "$work/certs"
 url="https://$host:18452"
+docker network create backup-ci
+password=$(openssl rand -hex 24)
+docker run -d --name metadata --network backup-ci -e POSTGRES_PASSWORD="$password" postgres:17-alpine
+for i in {1..30}; do
+    docker exec metadata pg_isready -h 127.0.0.1 -U postgres && break
+    sleep 1
+done
+docker exec metadata pg_isready -h 127.0.0.1 -U postgres || { docker logs metadata; exit 1; }
+export DATABASE_URL="postgresql://postgres:$password@metadata/postgres?sslmode=disable"
+
 start_server() {
-    cid=$(docker run -d -p "$host:18452:8443" \
+    cid=$(docker run -d --network backup-ci -e DATABASE_URL -p "$host:18452:8443" \
         -v "$work/data:/data" -v "$work/certs:/certs:ro" bkserver:test)
     curl -fsS --retry 6 --retry-connrefused --max-time 5 --cacert "$work/certs/server.crt" \
         "$url/healthz" || { docker logs "$cid"; exit 1; }

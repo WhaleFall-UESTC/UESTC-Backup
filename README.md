@@ -189,7 +189,10 @@ client/
   frontend/            Vue 3 + Vite 前端
   wails.json           Wails 配置
 server/
-  main.go              HTTPS 服务入口
+  main.go              Gin 路由与 HTTPS 服务入口
+  database.go          PostgreSQL 连接与数据卷绑定
+  schema.sql           账号、会话、版本和块引用
+  migrate.go           旧版文件仓库导入
   accounts.go          账号和仓库归属
   auth.go              登录会话和仓库访问控制
   repository.go        块查缺、读写和原子发布
@@ -200,6 +203,8 @@ docs/                  课程资料、规范和设计文档
 `.dbkp` 的字段布局见 [archive.go](client/internal/backup/archive.go)。
 
 ## 开发检查
+
+远端联测使用独立的 PostgreSQL 测试库。将 `TEST_DATABASE_URL` 设为该库的连接串，格式同下文的 `DATABASE_URL`。每个临时数据目录都会创建一个独立的 schema，联测结束后可销毁测试库。未设置时，依赖本机服务端的集成用例会跳过。CI 使用临时 PostgreSQL 17。
 
 在仓库根目录执行：
 
@@ -221,6 +226,16 @@ CI 还会执行 `gofmt`、`go vet` 和前端生产构建，配置见 [lint.yml](
 
 服务端只接受 TLS 1.3 及以上的 HTTPS 连接。直接在 `server/` 运行 `go run .` 时，默认监听 `127.0.0.1:8443`，证书须包含这个 IP。可用 `-addr`、`-cert`、`-key`、`-data` 指定监听地址、证书、私钥和数据目录。
 
+### 配置 PostgreSQL 与升级旧仓库
+
+启动前设置 `DATABASE_URL`，例如 `postgresql://backup:密码@127.0.0.1:5432/backup?sslmode=disable`。示例用于本机联测，密码中的特殊字符需按 URL 编码。数据库须已创建，连接用户须能在该库创建 schema。Windows 客户端仍然只需要 HTTPS 地址和登录凭据。
+
+Gin 处理 HTTP 路由。PostgreSQL 保存账号、仓库归属、会话令牌摘要、加密参数、加密清单、块引用和删除标记。加密数据块继续保存在 `data/repo-<仓库ID>/blocks/`。
+
+1. 升级前停掉旧服务，完整备份数据目录。保留原来的 `-data` 路径，设置好数据库连接再启动新版。
+2. 首次启动在一个事务中导入账号及其仓库，核对在用版本的块文件。记录损坏或缺块时服务会停止，修复后可重新启动。原始元数据文件保留，后续修改只写入数据库。
+3. 导入成功后，`data/.postgres-id` 标识该目录对应的 `backup_<ID>` schema。重启沿用这一绑定，找不到对应的表时启动失败。请勿删除标识或让旧服务继续写入。备份或还原服务端时需停服，同时保存、恢复数据库和整个数据目录（含隐藏文件）。
+
 ### 在 Linux 上启动 Docker 容器
 
 以下命令用于一次独立联测。准备 Docker 和 OpenSSL 3，用有 Docker 权限的普通用户在新检出的仓库中执行。将 `192.0.2.10` 换成 Windows 能访问的 Linux 主机 IPv4 地址，只向测试机开放 TCP 8443。若使用域名，证书的 `subjectAltName` 改为 `DNS:实际域名`，两端也用该域名访问。
@@ -237,8 +252,15 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 7 \
   -keyout certs/server.key -out certs/server.crt
 sha256sum certs/server.crt
 docker build -t uestc-backup:local .
+docker network create backup-test
+export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+docker run -d --name backup-db --network backup-test -e POSTGRES_PASSWORD \
+  -v backup-pg:/var/lib/postgresql/data postgres:17-alpine
+until docker exec backup-db pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done
+export DATABASE_URL="postgresql://postgres:$POSTGRES_PASSWORD@backup-db/postgres?sslmode=disable"
 start_backup_server() {
-  docker run -d --name uestc-backup-test --user "$(id -u):$(id -g)" \
+  docker run -d --name uestc-backup-test --network backup-test -e DATABASE_URL \
+    --user "$(id -u):$(id -g)" \
     -p "$host:8443:8443" -v "$PWD/certs:/certs:ro" -v "$PWD/data:/data" \
     uestc-backup:local
 }
@@ -246,7 +268,7 @@ start_backup_server
 curl --retry 5 --retry-connrefused --cacert certs/server.crt "https://$host:8443/healthz"
 ```
 
-看到 `OK` 后保留此终端。容器只读挂载 `certs/`，私钥 `server.key` 留在 Linux。账号和仓库都保存在宿主机的 `data/`，所在文件系统须支持硬链接。重建时保留这两个目录，无需重新签发证书。
+看到 `OK` 后保留此终端。容器只读挂载 `certs/`，私钥 `server.key` 留在 Linux。`data/` 所在文件系统须支持硬链接。重建服务时保留这两个目录、`backup-db` 和数据库卷 `backup-pg`。联测使用随机数据库密码，如需换终端重启，请妥善保存连接串。
 
 ### 在 Windows 上验证上传、下载和容器重建
 
@@ -257,7 +279,7 @@ cd server
 Get-FileHash .\certs\server.crt -Algorithm SHA256
 ```
 
-将地址换成证书对应的地址。测试客户端只在本次运行中信任指定证书，不修改 Windows 证书库。它会生成两个随机账号，测试数据会留在 `data/` 中。
+将地址换成证书对应的地址。测试客户端只在本次运行中信任指定证书，不修改 Windows 证书库。它会生成两个随机账号，测试数据会留在数据库和 `data/` 中。
 
 ```powershell
 go test -c -o check-https.exe .
@@ -335,11 +357,11 @@ Windows 联测使用随机创建并删除的测试凭据。定时任务的自动
 
 上传块或提交版本成功返回 204。缺块时提交返回 409，补齐后可用原版本 ID 重试。同一 ID 对应不同的时间、块集合或清单时也返回 409，已发布版本保持不变。读取不存在的对象返回 404。
 
-上传、查缺与提交之间可能有间隔，服务端运行期间只把已删清单改名为 `.deleted`，保留数据块。Linux 和 macOS 服务端下次启动时独占数据目录，在接收请求前检查其余清单。只有已删版本引用过且没有其他引用的块才会被回收。清理后保留空标记，防止延迟提交使旧版本重新出现。
+上传、查缺与提交之间可能有间隔，删除版本时只在数据库里标记删除并清空清单，暂时保留块引用。Linux 和 macOS 服务端下次启动时独占数据目录，在接收请求前按仓库核对块引用。只有已删版本引用过且没有其他引用的块才会被回收。清理后保留已删版本 ID，防止延迟提交使旧版本重新出现。
 
-同一数据目录只运行一个服务实例。目录被占用时第二个实例无法启动。清单异常时跳过该仓库的回收，其他未实现目录锁的平台只下架版本。
+同一数据目录只运行一个服务实例。Linux 和 macOS 下目录被占用时第二个实例无法启动。回收失败会保留块引用，下次启动再试。其他未实现目录锁的平台只下架版本。
 
-在 `server/` 运行 `go test -run '^Test(Account|Repository)' -count=1 ./...`，测试会自行启动临时服务，使用独立数据目录。
+按[开发检查](#开发检查)配置 `TEST_DATABASE_URL` 后，在 `server/` 运行 `go test -run '^Test(Account|Repository|Migrat)' -count=1 ./...`，测试会自行启动临时服务，使用独立数据目录。
 
 在 `client/` 运行 `go test -run '^TestRemoteBackupVersions$' -count=1 -v .` 可联测本仓库的客户端和服务端。测试会统计三轮上传量，检查请求、日志和磁盘中的明文，并在上传中断后用空白配置还原前两版，逐字节比对内容。
 
