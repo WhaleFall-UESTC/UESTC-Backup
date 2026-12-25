@@ -20,7 +20,6 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 REFERENCE = re.compile(r"[a-z0-9][a-z0-9.:/_-]*")
 GOPROXY = re.compile(r"[A-Za-z0-9.,:+~/@-]+")
-VERSION_LIMIT = 50
 CONFIG = Path("/etc/uestc-backup-console/deploy.json")
 STATE = Path("/var/lib/uestc-backup-deploy")
 # 源码 clone 和构建目录固定在 STATE 下，凭据只由 root 读取
@@ -162,7 +161,8 @@ class Compose:
     def versions(self):
         # fetch 失败时退回上次抓取的 origin/master，网络抖动不影响列表展示
         self.fetch_source()
-        output = self.git("log", "--format=%H%x20%ct", f"-n{VERSION_LIMIT}", "origin/master")
+        # 源码通道只对应页面的“部署最新代码”，由人手动触发，这里只报 master 顶端这一个提交
+        output = self.git("log", "--format=%H%x20%ct", "-n1", "origin/master")
         entries = []
         for line in output.splitlines():
             sha, stamp = line.split()

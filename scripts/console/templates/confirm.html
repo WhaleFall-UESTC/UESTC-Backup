@@ -2,7 +2,7 @@
 {% block title %}确认部署{% endblock %}
 {% block content %}
 <section class="card compact">
-    <h1>确认部署{% if target.version %} v{{ target.version }}{% endif %}</h1>
+    <h1>确认部署{% if target.version %} {{ 'master 最新' if target.origin == 'commit' else 'v' ~ target.version }}{% endif %}</h1>
     <p>应用容器将重建，备份 API 在重启期间可能短暂中断。</p>
     <dl>
         <dt>来源</dt><dd>{{ 'GHCR 镜像' if target.origin == 'ghcr' else '源码构建' }}</dd>

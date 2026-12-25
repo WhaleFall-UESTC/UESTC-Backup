@@ -173,6 +173,7 @@ class ConsoleTests(unittest.TestCase):
         self.assertIn(OTHER.encode(), page)
         self.assertIn("GHCR".encode(), page)
         self.assertIn("源码".encode(), page)
+        self.assertIn("master 最新".encode(), page)
 
     def test_rejects_tampered_or_retagged_version(self):
         self.login()
@@ -223,6 +224,7 @@ class ConsoleTests(unittest.TestCase):
         self.login()
         page = self.commit_confirm()
         self.assertEqual(page.status_code, 200)
+        self.assertIn("确认部署 master 最新".encode(), page.data)
         response = self.post(f"/console/deploy/commit/{self.commit_id}", csrf=self.csrf(page), digest=OTHER)
         self.assertEqual(response.status_code, 303)
         self.assertTrue(self.host.started.wait(2))
@@ -264,6 +266,20 @@ class ConsoleTests(unittest.TestCase):
         self.wait_result("success")
         self.assertEqual(self.host.digest, OLD)
         self.assertEqual(self.host.calls, [OTHER, OLD])
+
+    def test_commit_rollback_page_does_not_call_the_old_commit_latest(self):
+        self.login()
+        # 上一版本是本地构建的镜像，没有仓库摘要，只能按提交回滚
+        self.host.digest = ""
+        self.host.failure = "building"
+        self.host.proceed.set()
+        page = self.commit_confirm()
+        self.assertEqual(self.post(f"/console/deploy/commit/{self.commit_id}", csrf=self.csrf(page), digest=OTHER).status_code, 303)
+        result = self.wait_result("failed")
+        confirmation = self.get(f"/console/confirm/previous/{result['id']}")
+        self.assertEqual(confirmation.status_code, 200)
+        self.assertIn(TAG.encode(), confirmation.data)
+        self.assertNotIn("master 最新".encode(), confirmation.data)
 
     def test_catalog_failure_keeps_previous_listing(self):
         self.login()

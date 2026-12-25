@@ -19,7 +19,7 @@
         <p>{{ '运行中' if current.status == 'running' else '已停止' }}</p>
         <dl>
             {% for release in releases if release.tag == current.revision %}
-            <dt>版本</dt><dd>v{{ release.id }}（{{ sources[release.origin] }}）</dd>
+            <dt>版本</dt><dd>{{ 'master 最新' if release.origin == 'commit' else 'v' ~ release.id }}（{{ sources[release.origin] }}）</dd>
             {% endfor %}
             {% if current.revision %}<dt>提交 SHA</dt><dd><code>{{ current.revision }}</code></dd>{% endif %}
             {% if current.digest %}
@@ -63,7 +63,7 @@
             <tbody>
                 {% for release in releases %}
                 <tr>
-                    <th scope="row">v{{ release.id }}</th>
+                    <th scope="row">{{ 'master 最新' if release.origin == 'commit' else 'v' ~ release.id }}</th>
                     <td>{{ sources[release.origin] }}</td>
                     <td><code>{{ release.tag }}</code></td>
                     <td>{{ release.published|beijing }}</td>
