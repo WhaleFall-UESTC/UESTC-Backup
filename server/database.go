@@ -34,7 +34,7 @@ func openStore(dir, dsn string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	lock, err := prepareStorage(dir)
+	lock, err := lockStorage(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,9 @@ func (s *Store) connect(u *url.URL) error {
 	if _, err := s.db.Exec("DELETE FROM sessions"); err != nil {
 		return err
 	}
-
+	if s.lock != nil {
+		s.collectDeleted(root)
+	}
 	return nil
 }
 

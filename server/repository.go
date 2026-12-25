@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sync"
 	"syscall"
 
 	"github.com/gin-gonic/gin"
@@ -26,10 +25,9 @@ var (
 )
 
 type repository struct {
-	versions *sync.Mutex
-	root     *os.Root
-	dir, id  string
-	db       *sql.DB
+	root    *os.Root
+	dir, id string
+	db      *sql.DB
 }
 
 func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) gin.HandlerFunc {
@@ -40,7 +38,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
-			err = serve(repository{versions: &s.versions, root: root, dir: "repo-" + name, id: name, db: s.db}, w, r)
+			err = serve(repository{root: root, dir: "repo-" + name, id: name, db: s.db}, w, r)
 		}
 		var tooLarge *http.MaxBytesError
 		switch {

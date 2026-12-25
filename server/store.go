@@ -22,12 +22,11 @@ type Meta struct {
 }
 
 type Store struct {
-	versions sync.Mutex
-	mu       sync.Mutex
-	db       *sql.DB
-	lock     *os.File
-	dir      string
-	metas    []Meta
+	mu    sync.Mutex
+	db    *sql.DB
+	lock  *os.File
+	dir   string
+	metas []Meta
 }
 
 func NewStore(dir string) (*Store, error) {
