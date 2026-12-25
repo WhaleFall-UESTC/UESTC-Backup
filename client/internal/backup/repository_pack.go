@@ -49,20 +49,17 @@ func BackupRepository(ctx context.Context, store repository.EncryptedStore, src 
 	if err != nil {
 		return sourceFailure(src, err)
 	}
-	if len(skips) > 0 {
-		return skips, errs.ErrPartialBackup
-	}
 	release, err := lockRepository(ctx, store)
 	if err != nil {
-		return nil, err
+		return skips, err
 	}
 	defer release()
 	codec, err := store.Unlock(ctx, opts.Password, true)
 	if err != nil {
-		return nil, err
+		return skips, err
 	}
 	pack := repositoryPacker{store: store, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
-	return pack.snapshot(ctx, root, entries, opts.Progress)
+	return pack.snapshot(ctx, root, entries, skips, opts.Progress)
 }
 
 // 远端对象由服务端原子发布，只有本地仓库会与版本删除共用文件锁
@@ -79,16 +76,17 @@ func lockRepository(ctx context.Context, store repository.Store) (func(), error)
 }
 
 //nolint:funlen // 先完成所有节点再发布版本
-func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries []Entry, report func(Progress)) ([]Skip, error) {
+func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries []Entry, skips []Skip, report func(Progress)) ([]Skip, error) {
 	manifest := repositoryManifest{Format: 1}
 	files, size := countEntries(entries)
 	progress := Progress{Phase: PhasePacking, TotalFiles: files, TotalBytes: size}
 	if report != nil {
 		report(progress)
 	}
+	var readOK bool
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return skips, err
 		}
 		record := repositoryRecord{Entry: e}
 		record.Mode = e.Mode.Perm()
@@ -96,10 +94,11 @@ func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries 
 		case KindFile:
 			readErr, err := p.file(ctx, root, &record)
 			if err != nil {
-				return nil, err
+				return skips, err
 			}
 			if readErr != nil {
-				return sourceFailure(e.Path, readErr)
+				skips = append(skips, Skip{Path: e.Path, Err: readErr})
+				continue
 			}
 			progress.Path = e.Path
 			progress.DoneFiles++
@@ -109,19 +108,28 @@ func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries 
 			}
 		case KindSymlink:
 			link, err := root.Readlink(filepath.FromSlash(e.Path))
+			if err == nil && int64(len(link)) != e.Size {
+				err = errSourceChanged
+			}
 			if err != nil {
-				return sourceFailure(e.Path, err)
+				skips = append(skips, Skip{Path: e.Path, Err: err})
+				continue
 			}
 			record.Link = link
-			if int64(len(link)) != e.Size {
-				return sourceFailure(e.Path, errSourceChanged)
-			}
 		case KindDir:
 			record.Size = 0
 		}
 		manifest.Records = append(manifest.Records, record)
+		readOK = readOK || e.Kind != KindDir
 	}
-	return nil, p.commit(ctx, manifest)
+	if err := ctx.Err(); err != nil {
+		return skips, err
+	}
+	if len(skips) > 0 && !readOK {
+		first := skips[0]
+		return skips, errs.Wrap(first.Err, errs.PartialBackup).At(first.Path)
+	}
+	return skips, p.commit(ctx, manifest)
 }
 
 var errSourceChanged = errors.New("源文件在备份期间发生变化")
@@ -237,7 +245,13 @@ func (p *repositoryPacker) commit(ctx context.Context, manifest repositoryManife
 	var id [16]byte
 	rand.Read(id[:])
 	v := repository.Version{Info: repository.VersionInfo{ID: repository.VersionID(hex.EncodeToString(id[:])), CreatedAt: time.Now().UTC()}}
-	for id := range p.seen {
+	referenced := make(map[repository.BlockID]struct{})
+	for _, record := range manifest.Records {
+		for _, id := range record.Blocks {
+			referenced[id] = struct{}{}
+		}
+	}
+	for id := range referenced {
 		v.BlockIDs = append(v.BlockIDs, id)
 	}
 	var err error

@@ -179,10 +179,45 @@ func TestRemoteBackupVersions(t *testing.T) {
 	}
 	clean, path := open()
 	verifyRemoteCopies(t, clean, path, pass, first, second)
+	if r := clean.AddTask(task); r.Code != 0 {
+		t.Fatal(r.Message)
+	}
+	checkRemotePartialBackup(t, clean, src, pass)
 	if probe.leaked.Load() {
 		t.Fatal("unexpected plaintext in request")
 	}
 	checkRemoteDisk(t, data, pass)
+}
+
+func checkRemotePartialBackup(t *testing.T, app *App, src, password string) {
+	t.Helper()
+	const skipped = "unreadable.txt"
+	writeFixture(t, filepath.Join(src, remoteSample), []byte("partial fixture"))
+	writeFixture(t, filepath.Join(src, skipped), []byte(noteText))
+	removed := false
+	stop := manager.Subscribe(func(s manager.Snapshot) {
+		if s.State == manager.StateRunning && s.TotalFiles == 2 && !removed {
+			removed = true
+			if err := os.Remove(filepath.Join(src, skipped)); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	defer stop()
+
+	s := runRemoteJob(t, app.StartBackup("remote", password))
+	r := s.Result
+	if s.State != manager.StateDone || r == nil || r.Code != int(errs.PartialBackup) ||
+		r.Files != 1 || r.Bytes != int64(len("partial fixture")) ||
+		r.Skipped != 1 || len(r.Skips) != 1 || r.Skips[0].Path != skipped ||
+		r.UploadedBlocks != 1 || r.UploadedManifests != 1 {
+		t.Fatalf("remote backup = %+v, result = %+v, want one saved file and one skip", s, r)
+	}
+	runs, err := manager.ListHistory()
+	if err != nil || len(runs) == 0 || runs[0].State != s.State || runs[0].Code != r.Code ||
+		runs[0].Skipped != r.Skipped || len(runs[0].Skips) != 1 || runs[0].Skips[0] != r.Skips[0] {
+		t.Fatalf("history = %+v, %v, want remote backup result %+v", runs, err, r)
+	}
 }
 
 func runRemoteJob(t *testing.T, r JobReply) manager.Snapshot {
@@ -196,7 +231,7 @@ func runRemoteJob(t *testing.T, r JobReply) manager.Snapshot {
 func checkTransfer(t *testing.T, app *App, p *transferProbe, password string, want int) {
 	t.Helper()
 	s := runRemoteJob(t, app.StartBackup("remote", password))
-	if s.State != manager.StateDone {
+	if s.State != manager.StateDone || s.Result.Code != 0 || s.Result.Skipped != 0 {
 		t.Fatalf("backup: %+v", s.Result)
 	}
 	blocks, manifests := int(p.blocks.Swap(0)), int(p.manifests.Swap(0))

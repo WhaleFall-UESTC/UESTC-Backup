@@ -164,37 +164,28 @@ func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, passwor
 	if err != nil {
 		return nil, err
 	}
-	files := 0
-	for _, e := range entries {
-		if e.Kind == backup.KindFile {
-			files++
-		}
-	}
-	var last backup.Progress
-	// 压缩、加密的阶段事件不带数量，别把已累计的进度冲掉
-	opts := backup.PackOptions{
+	packSkips, err := backup.Pack(ctx, t.Destination, t.Source, entries, backup.PackOptions{
 		Algorithm: algo,
 		Password:  password,
-		Progress: func(p backup.Progress) {
-			if p.TotalFiles > 0 {
-				last = p
-			}
-			emit(p)
-		},
-	}
-	packSkips, err := backup.Pack(ctx, t.Destination, t.Source, entries, opts)
+		Progress:  emit,
+	})
 	if err != nil {
 		return nil, err
 	}
-	skips := append(scanSkips, packSkips...)
-	res := &Result{
-		Files:   files - len(packSkips),
-		Skipped: len(skips),
-		Skips:   skipInfos(skips),
-		Bytes:   last.DoneBytes,
+	missed := make(map[string]struct{}, len(packSkips))
+	for _, skip := range packSkips {
+		missed[skip.Path] = struct{}{}
 	}
-	if len(skips) > 0 {
-		res.Code = int(errs.PartialBackup)
+	skips := append(scanSkips, packSkips...)
+	res := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
+	for _, e := range entries {
+		if e.Kind != backup.KindFile {
+			continue
+		}
+		if _, skipped := missed[e.Path]; !skipped {
+			res.Files++
+			res.Bytes += e.Size
+		}
 	}
 	return res, nil
 }
@@ -308,6 +299,9 @@ func runJob(ctx context.Context, j *job, exec func(ctx context.Context, emit fun
 		j.result = failure
 	default:
 		j.state = StateDone
+		if j.kind == KindBackup && result.Skipped > 0 {
+			result.Code = int(errs.PartialBackup)
+		}
 		result.Duration = time.Since(started)
 		j.result = result
 	}
