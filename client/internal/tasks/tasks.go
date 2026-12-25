@@ -37,6 +37,7 @@ type Task struct {
 	Encrypted   bool       `json:"encrypted"`
 
 	Retention repository.Retention `json:"retention,omitzero"`
+	Filter    *backup.Filter       `json:"filter,omitempty"`
 }
 
 // Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
@@ -66,6 +67,9 @@ func Load(path string) ([]Task, error) {
 		}
 		t.TargetKind = kind
 		if err := t.validateRetention(kind); err != nil {
+			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
+		}
+		if err := t.validateFilter(kind); err != nil {
 			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
 		}
 		if t.ID == "" {
@@ -197,6 +201,9 @@ func Validate(t Task) error {
 	if err := t.validateRetention(kind); err != nil {
 		return err
 	}
+	if err := t.validateFilter(kind); err != nil {
+		return err
+	}
 	switch kind {
 	case TargetArchive:
 		return backup.CheckDestination(t.Destination, t.Source)
@@ -204,6 +211,25 @@ func Validate(t Task) error {
 		return validateLocalDestination(t.Source, t.Destination)
 	}
 	return nil
+}
+
+func (t Task) validateFilter(kind TargetKind) error {
+	if t.Filter == nil {
+		return nil
+	}
+	if kind != TargetArchive {
+		return errs.Newf(errs.InvalidArgument, "筛选暂仅支持单文件归档")
+	}
+	return t.Filter.Validate()
+}
+
+// Scan 返回任务筛选后的节点，排除与读取失败分开记录
+func (t Task) Scan() ([]backup.Entry, []string, []backup.Skip, error) {
+	var f backup.Filter
+	if t.Filter != nil {
+		f = *t.Filter
+	}
+	return backup.ScanFiltered(t.Source, f)
 }
 
 func (t Task) validateRetention(kind TargetKind) error {

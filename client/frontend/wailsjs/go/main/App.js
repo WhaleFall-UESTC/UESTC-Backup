@@ -90,6 +90,10 @@ export function PickFolder(arg1) {
   return window['go']['main']['App']['PickFolder'](arg1);
 }
 
+export function PreviewBackup(arg1, arg2) {
+  return window['go']['main']['App']['PreviewBackup'](arg1, arg2);
+}
+
 export function PreviewRetention(arg1, arg2) {
   return window['go']['main']['App']['PreviewRetention'](arg1, arg2);
 }

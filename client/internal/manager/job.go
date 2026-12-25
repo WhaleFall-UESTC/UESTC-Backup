@@ -162,7 +162,7 @@ func (s *RemoteSession) StartBackup(name, password string) (string, error) {
 // runBackup 扫描源目录并打包，扫描和打包跳过的节点都记进结果，和命令行退 9 用的是同一份。
 // 结果里的文件数只数普通文件：目录和符号链接也会进归档，但界面上说的文件数不包括它们
 func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, password string, emit func(backup.Progress)) (*Result, error) {
-	entries, scanSkips, err := backup.Scan(t.Source)
+	entries, excluded, scanSkips, err := t.Scan()
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +179,7 @@ func runBackup(ctx context.Context, t tasks.Task, algo backup.Algorithm, passwor
 		missed[skip.Path] = struct{}{}
 	}
 	skips := append(scanSkips, packSkips...)
-	res := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
+	res := &Result{Skipped: len(skips), Skips: skipInfos(skips), Excluded: excluded}
 	for _, e := range entries {
 		if e.Kind != backup.KindFile {
 			continue
