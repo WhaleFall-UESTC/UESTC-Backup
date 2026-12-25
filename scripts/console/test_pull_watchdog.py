@@ -1,0 +1,118 @@
+"""Unit tests for the image pull watchdog in host/uestc-backup-deploy."""
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+import types
+import unittest
+from pathlib import Path
+
+# fcntl 只在 Linux 存在，单元测试不触达 apply 的文件锁，Windows 跑测试时补一个空壳
+if sys.platform == "win32":
+    sys.modules.setdefault("fcntl", types.SimpleNamespace(LOCK_EX=2))
+
+
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "host" / "uestc-backup-deploy"
+
+STUB = """\
+import os, sys, time
+mode = os.environ["STUB_MODE"]
+root = os.environ["STUB_INGEST"]
+if mode == "ok":
+    print("Status: ok")
+    sys.exit(0)
+if mode == "fail":
+    sys.exit(7)
+if mode == "silent":
+    time.sleep(600)
+if mode == "lines":
+    for _ in range(600):
+        print("Downloading", flush=True)
+        time.sleep(0.2)
+if mode == "ingest":
+    session = os.path.join(root, "s1")
+    os.makedirs(session, exist_ok=True)
+    data = os.path.join(session, "data")
+    for _ in range(600):
+        with open(data, "ab") as f:
+            f.write(b"x" * 1024)
+        time.sleep(0.2)
+"""
+
+
+class PullWatchdogTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.ingest = root / "ingest"
+        self.ingest.mkdir()
+        compose_file = root / "compose.yaml"
+        compose_file.write_text("services: {}\n", encoding="utf-8")
+        config = root / "deploy.json"
+        config.write_text(
+            json.dumps({"compose_file": str(compose_file), "project": "proj", "service": "srv"}),
+            encoding="utf-8",
+        )
+        stub = root / "stub.py"
+        stub.write_text(STUB, encoding="utf-8")
+        self.stub = stub
+        module = runpy.run_path(SCRIPT)
+        # run_path 返回 globals 副本，必须通过函数的 __globals__ 注入才能真正生效
+        self.globals = module["main"].__globals__
+        self.globals.update(
+            CONFIG=config, STATE=root / "state", INGEST=self.ingest,
+            DOCKER=(sys.executable, str(stub)),
+        )
+        self.compose = module["Compose"]()
+
+    def pull(self, mode, **kwargs):
+        self.globals["DOCKER_ENV"] = {**os.environ, "STUB_MODE": mode, "STUB_INGEST": str(self.ingest)}
+        return self.compose.pull("ghcr.example/app@sha256:" + "0" * 64, **kwargs)
+
+    def test_finished_pull_succeeds(self):
+        self.assertIsNone(self.pull("ok"))
+
+    def test_nonzero_exit_raises(self):
+        with self.assertRaises(subprocess.CalledProcessError) as ctx:
+            self.pull("fail")
+        self.assertEqual(ctx.exception.returncode, 7)
+
+    def test_silent_pull_is_killed_at_stall(self):
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pull("silent", stall_seconds=1, max_seconds=10)
+        self.assertLess(time.monotonic() - start, 8, "kill happened at deadline, not at stall")
+
+    def test_progress_lines_keep_pull_alive_until_deadline(self):
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pull("lines", stall_seconds=1, max_seconds=2)
+        self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite steady output")
+
+    def test_ingest_growth_keeps_pull_alive_until_deadline(self):
+        start = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.pull("ingest", stall_seconds=1, max_seconds=2)
+        self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite growing ingest")
+
+    def test_ingest_metric_survives_layer_commit(self):
+        ingest_total = self.globals["ingest_total"]
+        seen = {}
+        first = self.ingest / "a" / "data"
+        first.parent.mkdir()
+        first.write_bytes(b"x" * 1000)
+        self.assertEqual(ingest_total(seen), 1000)
+        first.unlink()  # layer committed: file renamed out of ingest
+        second = self.ingest / "b" / "data"
+        second.parent.mkdir()
+        second.write_bytes(b"x" * 400)
+        self.assertGreaterEqual(ingest_total(seen), 1000, "commit shrink must not read as stalled")
+
+
+if __name__ == "__main__":
+    unittest.main()

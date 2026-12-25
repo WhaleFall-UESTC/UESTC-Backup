@@ -2,10 +2,13 @@
 import fcntl
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 
@@ -14,6 +17,8 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
 CONFIG = Path("/etc/uestc-backup-console/deploy.json")
 STATE = Path("/var/lib/uestc-backup-deploy")
+# containerd 镜像库的下载中转目录，拉取时层文件先落在这里再提交；依赖 Docker 使用 containerd 镜像存储
+INGEST = Path("/var/lib/containerd/io.containerd.content.v1.content/ingest")
 DOCKER = ("/usr/bin/docker", "-H", "unix:///var/run/docker.sock")
 DOCKER_ENV = {
     "PATH": "/usr/bin:/bin",
@@ -21,6 +26,29 @@ DOCKER_ENV = {
     "DOCKER_CONFIG": "/etc/uestc-backup-console/docker",
     "LANG": "C.UTF-8",
 }
+
+
+def ingest_total(seen):
+    # 取各文件历史峰值求和：层提交会把文件移出 ingest，当前大小回缩不代表停止下载
+    try:
+        sessions = list(INGEST.iterdir())
+    except OSError:
+        return sum(seen.values())
+    for session in sessions:
+        try:
+            entries = list(session.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if not entry.is_file():
+                    continue
+                size = entry.stat().st_size
+            except OSError:
+                continue
+            if size > seen.get(str(entry), 0):
+                seen[str(entry)] = size
+    return sum(seen.values())
 
 
 class Compose:
@@ -86,11 +114,61 @@ class Compose:
             "revision": revision if REVISION.fullmatch(revision) else "",
         }
 
+    def pull(self, image, stall_seconds=180, max_seconds=1800):
+        # docker 非 TTY 拉取在慢速下载期间不吐进度行，存活判定以 ingest 字节增量为准，输出行只作补充
+        command = (*DOCKER, "pull", image)
+        process = subprocess.Popen(
+            command, cwd=self.file.parent, env=DOCKER_ENV,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+
+        def forward(stream, sink):
+            try:
+                for line in stream:
+                    sink.put(line)
+            finally:
+                stream.close()
+            sink.put("")
+
+        lines = queue.SimpleQueue()
+        threading.Thread(target=forward, args=(process.stdout, lines), daemon=True).start()
+        start = time.monotonic()
+        advanced = start
+        high = 0
+        seen = {}
+        reason = ""
+        while True:
+            now = time.monotonic()
+            if now - start >= max_seconds:
+                reason = "deadline"
+                break
+            remaining = stall_seconds - (now - advanced)
+            if remaining <= 0:
+                reason = "stalled"
+                break
+            try:
+                line = lines.get(timeout=min(remaining, 5))
+            except queue.Empty:
+                total = ingest_total(seen)
+                if total > high:
+                    high = total
+                    advanced = time.monotonic()
+                continue
+            if not line:
+                break
+            advanced = time.monotonic()
+        if reason:
+            process.kill()
+            process.wait()
+            raise subprocess.TimeoutExpired(command, stall_seconds if reason == "stalled" else max_seconds)
+        if process.wait() != 0:
+            raise subprocess.CalledProcessError(process.returncode, command)
+
     def apply(self, image):
         with (STATE / "deploy.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             print("pulling", flush=True)
-            self.docker("pull", image, timeout=300)
+            self.pull(image)
             print("recreating", flush=True)
             with tempfile.NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as f:
                 path = Path(f.name)
