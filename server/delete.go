@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -38,28 +37,4 @@ func checkDir(root *os.Root, path string) error {
 		return errors.New("invalid repository directory")
 	}
 	return nil
-}
-
-func versionBlocks(root *os.Root, path, id string) ([]string, error) {
-	st, err := root.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() || st.Size() > maxRepoJSON {
-		return nil, errors.New("invalid version file")
-	}
-	raw, err := root.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var v version
-	if json.Unmarshal(raw, &v) != nil || v.Info.ID != id || v.Info.CreatedAt.IsZero() || v.BlockIDs == nil || len(v.Manifest) == 0 {
-		return nil, errors.New("invalid version record")
-	}
-	for _, block := range v.BlockIDs {
-		if !blockID.MatchString(block) {
-			return nil, errors.New("invalid block reference")
-		}
-	}
-	return v.BlockIDs, nil
 }
