@@ -112,6 +112,11 @@ export async function openRemoteRepository(target: string): Promise<main.Reposit
   return r
 }
 
+export async function deleteRepositoryVersion(path: string, id: string, password: string) {
+  const r = await app.DeleteRepositoryVersion(path, id, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
 export async function previewRetention(path: string, policy: repository.Retention) {
   const r = await app.PreviewRetention(path, policy)
   if (r.code !== 0) throw new ApiError(r.code, r.message)

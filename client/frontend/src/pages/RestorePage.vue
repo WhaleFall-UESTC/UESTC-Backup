@@ -11,11 +11,13 @@ import { fmtDur, fmtSize, fmtTime, isIndeterminate, phaseLine, rel } from '../fo
 import { useRestoreFlow } from '../restore-flow'
 import ArchiveTree from '../components/ArchiveTree.vue'
 import RemoteTarget from '../components/RemoteTarget.vue'
+import DeleteVersionDialog from '../components/DeleteVersionDialog.vue'
+import { closeModal, modalBusy, openModal } from '../store/modal'
 
 const {
   view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
   loading: processing, password, passwordError, records, treeError, where, target, targetError, conflict,
-  remoteTarget, remoteLoginPath, remotePickerKey, restoreName,
+  remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
   displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
   canOpenSource, openArchive, openRepository, openRemote, backToSources, selectFiles,
   next, prev, goStep, retryPassword, again, cancel, showRunning, resumeFinished,
@@ -60,6 +62,24 @@ function taskInfoText(name: string): string {
   const info = taskInfo.value[name]
   if (!info) return '正在读取归档信息…'
   return typeof info === 'string' ? info : fmtSize(info.size)
+}
+
+function askDeleteVersion() {
+  const version = versions.value.find(v => v.id === versionID.value)
+  if (!remotePath.value || !version || !canOpenSource()) return
+  openModal(DeleteVersionDialog, {
+    path: remotePath.value,
+    version,
+    async onConfirm() {
+      modalBusy.value = true
+      try {
+        await deleteRemoteVersion(version.id)
+      } finally {
+        modalBusy.value = false
+        closeModal()
+      }
+    },
+  })
 }
 
 function openTask(task: Task) {
@@ -225,6 +245,11 @@ onMounted(() => {
               <span><time :datetime="version.created_at">{{ fmtTime(Date.parse(version.created_at)) }}</time> · {{ rel(Date.parse(version.created_at)) }}</span>
             </span>
           </label>
+        </div>
+        <div v-if="remotePath && versions.length" class="form-actions end spaced-top">
+          <button type="button" class="btn danger" :disabled="loading || !versionID || !!currentJob" @click="askDeleteVersion">
+            <svg class="ico sm"><use href="#i-trash" /></svg>删除所选版本
+          </button>
         </div>
         <p v-if="verifyStatus" role="status" :class="verifyStatus.failed ? 'error-text' : 'hint'">{{ verifyStatus.text }}</p>
       </section>

@@ -88,6 +88,19 @@ test('远端仓库标识只以文本显示', async () => {
   assert.doesNotMatch(actions, /还原|打开本地仓库|校验备份/)
 })
 
+test('远端版本删除确认框标明仓库和指定版本，提示不会删除任务', async () => {
+  const Dialog = (await server.ssrLoadModule('/src/components/DeleteVersionDialog.vue')).default
+  const path = 'https://backup.example/repos/weekly'
+  const version = { id: 'a'.repeat(32), created_at: '2026-12-25T08:00:00Z' }
+  const html = await renderToString(createSSRApp(Dialog, { path, version }))
+  assert.ok(html.includes(path))
+  assert.ok(html.includes(version.id))
+  assert.ok(html.includes(version.created_at))
+  assert.match(html, /不会删除任务/)
+  assert.match(html, /取消/)
+  assert.match(html, /确认删除/)
+})
+
 test('远端备份登录后单独输入仓库口令', async () => {
   const PasswordDialog = (await server.ssrLoadModule('/src/components/PasswordDialog.vue')).default
   const remote = { ...task, target_kind: 'remote_repository', destination: 'https://backup.example/repos/team' }
