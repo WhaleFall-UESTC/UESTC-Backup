@@ -43,6 +43,10 @@ if mode == "ingest":
         time.sleep(0.2)
 if mode == "argv":
     print(json.dumps(sys.argv[1:]))
+if mode == "stderr":
+    for _ in range(10):
+        print("Building", file=sys.stderr, flush=True)
+        time.sleep(0.2)
 """
 
 
@@ -101,6 +105,17 @@ class PullWatchdogTest(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.pull("ingest", stall_seconds=1, max_seconds=2)
         self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite growing ingest")
+
+    def test_buildx_state_is_not_under_docker_config(self):
+        # 控制台服务用 ProtectSystem=full 把 /etc 挂成只读，buildx 每次构建都要写自己的状态目录
+        env = self.globals["DOCKER_ENV"]
+        self.assertFalse(Path(env["BUILDX_CONFIG"]).is_relative_to(env["DOCKER_CONFIG"]))
+
+    def test_stderr_progress_keeps_process_alive_past_stall(self):
+        # docker build 的进度行走 stderr，不读的话一次构建在看门狗眼里全程静默
+        start = time.monotonic()
+        self.assertIsNone(self.pull("stderr", stall_seconds=1, max_seconds=10))
+        self.assertGreaterEqual(time.monotonic() - start, 2, "process was killed before it finished")
 
     def test_source_repo_with_at_sign_is_accepted(self):
         config = self.globals["CONFIG"]
