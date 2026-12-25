@@ -1,3 +1,7 @@
 *.go text eol=lf
 .github/scripts/check-container-https.sh text eol=lf
 scripts/console/** text eol=lf
+
+client/frontend/wailsjs/** text eol=lf
+client/go.mod text eol=lf
+client/go.sum text eol=lf
