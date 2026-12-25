@@ -274,6 +274,20 @@ curl --retry 5 --retry-connrefused --cacert certs/server.crt "https://$host:8443
 
 看到 `OK` 后在 Windows 输入 `ready` 并回车。出现 `PASS` 表示客户端拒绝了不受信任或主机名不匹配的证书，重建后旧会话失效，两个账号重新登录后各自读回原始版本和数据块，访问对方仓库仍返回 404。
 
+### 在全新客户端找回误删笔记
+
+保留上面的 Linux 容器和公钥证书，在 Windows 仓库根目录运行以下命令。测试会注册随机账号，并在服务端留下两版测试数据。
+
+```powershell
+cd client
+go test -c -o check-recovery.exe .
+.\check-recovery.exe -test.run '^TestRemoteFreshRestore$' -test.v -target https://192.0.2.10:8443 -ca ..\server\certs\server.crt
+```
+
+首轮备份 8 MiB 样本和一份笔记，上传 3 个块。修改样本首字节并删除笔记后，第二轮只上传 1 个新块。备份进程退出后，另一个进程从空配置和空缓存启动，只凭服务地址、受信任的公钥证书、账号凭据和备份口令找回两版。
+
+测试逐版校验，单独还原第一版笔记，再完整还原第二版。第二版只能有修改后的样本。两次还原都逐字节比对。GitHub Actions 的 `Container HTTPS` 摘要记录两端的提交号、上传块数和比对结果。
+
 ### 账号与会话
 
 注册和登录都提交含 `username` 和 `password` 的 JSON，请求体不超过 4 KiB。用户名区分大小写。注册时服务端为账号分配一个私有仓库，旧版没有归属记录的仓库不会自动分配给新用户。

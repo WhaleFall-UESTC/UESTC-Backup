@@ -29,7 +29,7 @@ func TestRepositoryVersionContract(t *testing.T) {
 		password := rand.Text()
 		srv, _ := startRemoteService(t, t.TempDir(), password)
 		const username = "contract"
-		registerRemoteAccount(t, srv, username, password)
+		registerRemoteAccount(t, srv.Client(), srv.URL, username, password)
 		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
 		var session manager.RemoteSession
 		t.Cleanup(session.Forget)

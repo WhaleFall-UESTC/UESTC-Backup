@@ -52,3 +52,7 @@ while IFS= read -r line; do
     fi
 done
 [[ $recreated == true ]]
+
+./check-recovery.exe -test.run '^TestRemoteFreshRestore$' -test.v -test.timeout 3m \
+    -target "$url" -ca check-https.crt | tee recovery.log
+grep -q '^--- PASS: TestRemoteFreshRestore ' recovery.log

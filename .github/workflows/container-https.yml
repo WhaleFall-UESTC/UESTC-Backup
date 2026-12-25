@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'server/**'
+      - 'client/remote_recovery_test.go'
       - '.github/scripts/check-container-https.sh'
       - '.github/workflows/container-https.yml'
 
@@ -25,6 +26,9 @@ jobs:
       - name: Build native Windows test client
         working-directory: server
         run: go test -c -o check-https.exe .
+      - name: Build Windows recovery client
+        working-directory: client
+        run: go test -c -o ../server/check-recovery.exe .
       - name: Download Ubuntu root filesystem
         run: |
           $base = 'https://cloud-images.ubuntu.com/wsl/releases/24.04/current'
@@ -40,5 +44,10 @@ jobs:
       - name: Import Ubuntu into WSL2
         timeout-minutes: 3
         run: wsl.exe --import BackupCI "$env:LOCALAPPDATA\BackupCI" "$env:RUNNER_TEMP\$env:UBUNTU_IMAGE" --version 2
-      - name: Connect Windows client to Linux Docker before and after recreation
-        run: wsl.exe -d BackupCI -u root --exec bash .github/scripts/check-container-https.sh
+      - name: Check container recreation and recovery on a clean Windows client
+        run: |
+          "Windows client and Linux server revision $env:GITHUB_SHA" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY
+          wsl.exe -d BackupCI -u root --exec bash .github/scripts/check-container-https.sh
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Content server/recovery.log | Select-String 'backup \d+: uploaded blocks.*|version \d+ verified, restored only.*' |
+            ForEach-Object { "- $($_.Matches[0].Value)" } | Add-Content $env:GITHUB_STEP_SUMMARY
