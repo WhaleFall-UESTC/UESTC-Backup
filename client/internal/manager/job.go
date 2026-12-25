@@ -162,7 +162,7 @@ func StartVerify(archive, password string) (string, error) {
 	return Workspace{}.StartVerify(archive, password)
 }
 
-// StartVerify 把校验结果写入发起者的历史记录。
+// StartVerify 把校验结果写入发起者的历史记录
 func (w Workspace) StartVerify(archive, password string) (string, error) {
 	return start(jobSpec{workspace: w, kind: KindVerify, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		return runVerify(ctx, archive, password, emit)
@@ -174,7 +174,7 @@ func StartRestore(archive, dst, password string, conflict backup.Conflict, only 
 	return Workspace{}.StartRestore(archive, dst, password, conflict, only)
 }
 
-// StartRestore 还原完成后仍沿用启动时的账号。
+// StartRestore 还原完成后仍沿用启动时的账号
 func (w Workspace) StartRestore(archive, dst, password string, conflict backup.Conflict, only []string) (string, error) {
 	return start(jobSpec{workspace: w, kind: KindRestore, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		opts := backup.UnpackOptions{
@@ -324,7 +324,7 @@ func Snapshots() []Snapshot {
 	return Workspace{}.Snapshots()
 }
 
-// Snapshots 只返回当前空间的作业。
+// Snapshots 只返回当前空间的作业
 func (w Workspace) Snapshots() []Snapshot {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
@@ -361,7 +361,7 @@ func Cancel(id string) error {
 	return Workspace{}.Cancel(id)
 }
 
-// Cancel 对其他空间的作业和不存在的作业返回相同错误。
+// Cancel 对其他空间的作业和不存在的作业返回相同错误
 func (w Workspace) Cancel(id string) error {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()

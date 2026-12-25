@@ -62,7 +62,7 @@ func (s *RemoteSession) Logout(ctx context.Context) error {
 	return s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
 }
 
-// Account 让重载后的界面与 Go 中仍有效的会话一致，不返回令牌。
+// Account 让重载后的界面与 Go 中仍有效的会话一致，不返回令牌
 func (s *RemoteSession) Account() (Profile, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

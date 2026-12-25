@@ -14,19 +14,19 @@ import (
 	"client/internal/tasks"
 )
 
-// Workspace 由登录会话选定，零值只读写游客目录。服务端为每个账号分配一个不会随改名变化的私有仓库。
+// Workspace 由登录会话选定，零值只读写游客目录。服务端为每个账号分配一个不会随改名变化的私有仓库
 type Workspace struct {
 	target string
 }
 
-// Workspace 取当前账号的存储位置，调用者不能通过任务参数指定其他账号。
+// Workspace 取当前账号的存储位置，调用者不能通过任务参数指定其他账号
 func (s *RemoteSession) Workspace() Workspace {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.workspace
 }
 
-// TaskWorkspace 在同一次登录下校验远端目标并选定保存目录。
+// TaskWorkspace 在同一次登录下校验远端目标并选定保存目录
 func (s *RemoteSession) TaskWorkspace(ctx context.Context, task tasks.Task) (Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -54,7 +54,7 @@ func (w Workspace) path(name string) (string, error) {
 	return filepath.Join(dir, "profiles", key, name), nil
 }
 
-// 旧文件没有账号字段，只能根据服务端列出的仓库确认归属。保留原文件，最后写任务文件标记迁移完成。
+// 旧文件没有账号字段，只能根据服务端列出的仓库确认归属。保留原文件，最后写任务文件标记迁移完成
 func (w Workspace) importLegacy(targets []string) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
@@ -109,8 +109,8 @@ func (w Workspace) importHistory(dir string, targets []string) error {
 	return saveHistory(path, runs)
 }
 
-// Owns 判断是否应向当前窗口转发这次进度。
+// Owns 判断是否应向当前窗口转发这次进度
 func (w Workspace) Owns(s Snapshot) bool { return w == s.workspace }
 
-// Target 用于前端丢弃切换账号前已发出的事件，游客返回空串。
+// Target 用于前端丢弃切换账号前已发出的事件，游客返回空串
 func (w Workspace) Target() string { return w.target }

@@ -14,12 +14,13 @@ import (
 
 func accountClient(t *testing.T) (*App, string) {
 	t.Helper()
+	pass := rand.Text()
+	// 先用正常的 Go 模块缓存编译服务端，再隔离桌面端的配置目录
+	srv, _ := startRemoteService(t, t.TempDir(), pass)
 	cfg := t.TempDir()
 	for _, key := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
 		t.Setenv(key, cfg)
 	}
-	pass := rand.Text()
-	srv, _ := startRemoteService(t, t.TempDir(), pass)
 	a := NewApp()
 	a.ctx = t.Context()
 	a.remoteOrigin = srv.URL

@@ -26,7 +26,7 @@ func targetForSchedule(t tasks.Task) scheduledTarget {
 	return scheduledTarget{t.ID, t.Destination, t.TargetKind}
 }
 
-// 即使重新登录同一账号，也不能沿用上一次登录的口令。
+// 即使重新登录同一账号，也不能沿用上一次登录的口令
 type scheduleSession struct {
 	workspace  Workspace
 	generation uint64
@@ -38,7 +38,7 @@ func (s *RemoteSession) scheduleSession() scheduleSession {
 	return scheduleSession{s.workspace, s.generation}
 }
 
-// NewScheduler 使用当前登录会话的仓库口令。
+// NewScheduler 使用当前登录会话的仓库口令
 func NewScheduler(remote *RemoteSession) *Scheduler {
 	return &Scheduler{remote: remote, now: time.Now}
 }
@@ -150,7 +150,7 @@ func (s *Scheduler) runDue(session scheduleSession) error {
 	return nil
 }
 
-// 打开远端仓库时不能持有任务锁。领用计划前重新核对，避免覆盖期间的编辑或删除。
+// 打开远端仓库时不能持有任务锁。领用计划前重新核对，避免覆盖期间的编辑或删除
 func (w Workspace) claimSchedule(t tasks.Task, now, due time.Time) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()

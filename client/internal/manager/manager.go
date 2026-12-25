@@ -27,7 +27,7 @@ func TasksPath() (string, error) {
 	return Workspace{}.TasksPath()
 }
 
-// TasksPath 返回当前空间的任务文件路径。
+// TasksPath 返回当前空间的任务文件路径
 func (w Workspace) TasksPath() (string, error) {
 	return w.path("tasks.json")
 }
@@ -37,7 +37,7 @@ func ListTasks() ([]tasks.Task, error) {
 	return Workspace{}.ListTasks()
 }
 
-// ListTasks 仅访问所选空间的任务。
+// ListTasks 仅访问所选空间的任务
 func (w Workspace) ListTasks() ([]tasks.Task, error) {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
@@ -53,7 +53,7 @@ func AddTask(t tasks.Task) error {
 	return Workspace{}.AddTask(t)
 }
 
-// AddTask 允许不同账号使用相同的任务名。
+// AddTask 允许不同账号使用相同的任务名
 func (w Workspace) AddTask(t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
@@ -67,7 +67,7 @@ func SaveTask(name string, t tasks.Task) error {
 	return Workspace{}.SaveTask(name, t)
 }
 
-// SaveTask 按当前账号下的原任务名更新。
+// SaveTask 按当前账号下的原任务名更新
 func (w Workspace) SaveTask(name string, t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
@@ -81,7 +81,7 @@ func DeleteTask(name string, removeArchive bool) error {
 	return Workspace{}.DeleteTask(name, removeArchive)
 }
 
-// DeleteTask 只按当前账号的任务配置查找待删除的归档。
+// DeleteTask 只按当前账号的任务配置查找待删除的归档
 func (w Workspace) DeleteTask(name string, removeArchive bool) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()

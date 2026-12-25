@@ -19,7 +19,7 @@ type Remote struct {
 	client *http.Client
 	target string
 	token  string
-	// OnUnauthorized 只通知建立此仓库连接的会话。
+	// OnUnauthorized 只通知建立此仓库连接的会话
 	OnUnauthorized    func()
 	UploadedBlocks    int
 	UploadedManifests int

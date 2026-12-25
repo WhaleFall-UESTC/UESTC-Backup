@@ -44,7 +44,7 @@ func HistoryPath() (string, error) {
 	return Workspace{}.HistoryPath()
 }
 
-// HistoryPath 返回当前空间的运行记录路径。
+// HistoryPath 返回当前空间的运行记录路径
 func (w Workspace) HistoryPath() (string, error) {
 	return w.path("history.json")
 }
@@ -54,7 +54,7 @@ func ListHistory() ([]RunRecord, error) {
 	return Workspace{}.ListHistory()
 }
 
-// ListHistory 仅访问所选空间的运行记录。
+// ListHistory 仅访问所选空间的运行记录
 func (w Workspace) ListHistory() ([]RunRecord, error) {
 	historyMu.Lock()
 	defer historyMu.Unlock()
