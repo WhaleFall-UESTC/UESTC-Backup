@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 var versionID = regexp.MustCompile(`^[0-9a-f]{32}$`)
@@ -26,12 +28,16 @@ type version struct {
 	Manifest []byte      `json:"manifest"`
 }
 
+func (v version) valid() bool {
+	return versionID.MatchString(v.Info.ID) && !v.Info.CreatedAt.IsZero() && len(v.Manifest) > 0 && v.BlockIDs != nil
+}
+
 func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) error {
 	var v version
 	if err := readJSON(w, r, &v, maxRepoJSON); err != nil {
 		return err
 	}
-	if !versionID.MatchString(v.Info.ID) || v.Info.CreatedAt.IsZero() || len(v.Manifest) == 0 || v.BlockIDs == nil {
+	if !v.valid() {
 		return errInvalid
 	}
 	v.Info.CreatedAt = v.Info.CreatedAt.UTC()
@@ -74,6 +80,16 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+const insertVersion = `INSERT INTO versions(repo_id,id,created_sec,created_ns,block_ids,manifest,deleted)
+	VALUES ($1,$2,$3,$4,$5,$6,$7)`
+
+func versionArgs(repoID string, v version, deleted bool) []any {
+	if deleted {
+		v.Manifest = nil
+	}
+	return []any{repoID, v.Info.ID, v.Info.CreatedAt.Unix(), v.Info.CreatedAt.Nanosecond(), pq.Array(v.BlockIDs), v.Manifest, deleted}
 }
 
 func (repo repository) getVersion(w http.ResponseWriter, r *http.Request) error {

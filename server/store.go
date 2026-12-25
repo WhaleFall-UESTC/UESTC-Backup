@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,8 @@ type Meta struct {
 
 type Store struct {
 	mu       sync.Mutex
+	db       *sql.DB
+	lock     *os.File
 	versions sync.Mutex
 	dir      string
 	metas    []Meta

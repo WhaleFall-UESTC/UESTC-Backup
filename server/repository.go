@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -25,9 +26,10 @@ var (
 )
 
 type repository struct {
-	root     *os.Root
-	dir      string
 	versions *sync.Mutex
+	root     *os.Root
+	dir, id  string
+	db       *sql.DB
 }
 
 func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) gin.HandlerFunc {
@@ -38,7 +40,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
-			err = serve(repository{root, "repo-" + name, &s.versions}, w, r)
+			err = serve(repository{versions: &s.versions, root: root, dir: "repo-" + name, id: name, db: s.db}, w, r)
 		}
 		var tooLarge *http.MaxBytesError
 		switch {
@@ -48,7 +50,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
 		case errors.Is(err, errInvalid), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, context.Canceled):
 			http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)
-		case errors.Is(err, fs.ErrNotExist):
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):
 			http.NotFound(w, r)
 		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 			http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
