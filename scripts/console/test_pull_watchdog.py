@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "host" / "uestc-backup-deploy"
 
 STUB = """\
-import os, sys, time
+import json, os, sys, time
 mode = os.environ["STUB_MODE"]
 root = os.environ["STUB_INGEST"]
 if mode == "ok":
@@ -41,6 +41,8 @@ if mode == "ingest":
         with open(data, "ab") as f:
             f.write(b"x" * 1024)
         time.sleep(0.2)
+if mode == "argv":
+    print(json.dumps(sys.argv[1:]))
 """
 
 
@@ -99,6 +101,25 @@ class PullWatchdogTest(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             self.pull("ingest", stall_seconds=1, max_seconds=2)
         self.assertGreaterEqual(time.monotonic() - start, 2, "stall fired despite growing ingest")
+
+    def test_source_repo_with_at_sign_is_accepted(self):
+        config = self.globals["CONFIG"]
+        config.write_text(json.dumps({
+            "compose_file": str(config.parent / "compose.yaml"), "project": "proj", "service": "srv",
+            "source_repo": "git@github.com:org/repo.git",
+        }), encoding="utf-8")
+        compose = self.globals["Compose"]()
+        self.assertEqual(compose.source_repo, "git@github.com:org/repo.git")
+
+    def test_compose_reuses_promoted_override_file(self):
+        override = self.compose.override
+        override.parent.mkdir(parents=True)
+        override.write_text("services: {}\n", encoding="utf-8")
+        self.globals["DOCKER_ENV"] = {**os.environ, "STUB_MODE": "argv", "STUB_INGEST": str(self.ingest)}
+        argv = json.loads(self.compose.compose("ps", capture=True))
+        self.assertEqual(
+            argv, ["compose", "-p", "proj", "-f", str(self.compose.file), "-f", str(override), "ps"],
+        )
 
     def test_ingest_metric_survives_layer_commit(self):
         ingest_total = self.globals["ingest_total"]
