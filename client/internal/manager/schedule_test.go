@@ -51,6 +51,10 @@ func TestScheduleSettings(t *testing.T) {
 	}
 }
 
+func (s *Scheduler) tick() error {
+	return s.runDue(s.remote.scheduleSession())
+}
+
 func TestScheduleCatchup(t *testing.T) {
 	useTempConfig(t)
 	src, dst := flatSource(t, 1), t.TempDir()
@@ -164,5 +168,60 @@ func checkScheduleFiles(t *testing.T) {
 		if err != nil || strings.Contains(string(content), "fixture password") {
 			t.Fatalf("password was persisted or %s could not be read: %v", name, err)
 		}
+	}
+}
+
+func TestSchedulesFollowAccount(t *testing.T) {
+	useTempConfig(t)
+	owner := Workspace{target: "https://example.org/repos/alice"}
+	remote := &RemoteSession{workspace: owner}
+	scheduler := NewScheduler(remote)
+	task := tasks.Task{Name: "notes", Source: flatSource(t, 1), Destination: t.TempDir(), TargetKind: tasks.TargetLocal,
+		Algorithm: "none", Schedule: &tasks.Schedule{Interval: "hour"}}
+	if err := owner.AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	list, err := owner.ListTasks()
+	if err != nil || len(list) != 1 {
+		t.Fatalf("owner.ListTasks() = %+v, %v", list, err)
+	}
+	saved := list[0]
+	due := time.UnixMilli(saved.Schedule.NextRun)
+	scheduler.now = func() time.Time { return due }
+	id, err := scheduler.StartBackup(task.Name, "fixture password")
+	if err != nil || waitState(t, id).State != StateDone || scheduler.Locked(saved) {
+		t.Fatalf("manual backup = %q, %v, want unlocked", id, err)
+	}
+	if err := scheduler.tick(); err != nil {
+		t.Fatal(err)
+	}
+	snaps := owner.Snapshots()
+	if last := waitState(t, snaps[len(snaps)-1].ID); last.State != StateDone || last.ID == id {
+		t.Fatalf("scheduled backup = %+v, want owner's new run", last)
+	}
+	checkScheduleLogout(t, scheduler, saved, due)
+}
+
+func checkScheduleLogout(t *testing.T, scheduler *Scheduler, saved tasks.Task, due time.Time) {
+	t.Helper()
+	remote := scheduler.remote
+	owner := remote.Workspace()
+	if err := remote.Logout(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !scheduler.Locked(saved) {
+		t.Fatal("logout kept the old schedule password")
+	}
+	scheduler.now = func() time.Time { return due.Add(time.Hour) }
+	if err := scheduler.tick(); err != nil || HasRunning() {
+		t.Fatalf("guest tick() = %v, want no run", err)
+	}
+	remote.workspace = Workspace{target: "https://example.org/repos/bob"}
+	if !scheduler.Locked(saved) || scheduler.tick() != nil || HasRunning() {
+		t.Fatal("a second account inherited a schedule")
+	}
+	remote.workspace = owner
+	if !scheduler.Locked(saved) {
+		t.Fatal("login restored a previous session's schedule password")
 	}
 }

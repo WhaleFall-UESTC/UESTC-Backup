@@ -18,8 +18,8 @@ func (a *App) startScheduler() {
 	}
 	go func() {
 		defer close(done)
-		a.scheduler.Run(ctx, func(err error) {
-			runtime.EventsEmit(a.ctx, "schedule:error", err.Error())
+		a.scheduler.Run(ctx, func(w manager.Workspace, err error) {
+			runtime.EventsEmit(a.ctx, "schedule:error", err.Error(), w.Target())
 		})
 	}()
 }
