@@ -18,7 +18,7 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 	var store repository.EncryptedStore
 	var err error
 	if t.TargetKind == tasks.TargetRemote {
-		store, err = s.OpenRemote(t.Destination)
+		store, err = s.openRemote(spec.workspace, t.Destination)
 	} else {
 		store, err = repository.OpenLocal(t.Destination)
 	}
@@ -81,7 +81,7 @@ func (s *RemoteSession) DeleteRepositoryVersion(path string, id repository.Versi
 	if err := runningJobError(); err != nil {
 		return backup.RepositoryDeleteResult{}, err
 	}
-	store, err := s.openRepository(path)
+	store, err := s.openRepository(s.Workspace(), path)
 	if err != nil {
 		return backup.RepositoryDeleteResult{}, err
 	}
@@ -98,7 +98,7 @@ func (s *RemoteSession) BrowseRepository(path string, id repository.VersionID, p
 	if path == "" || id == "" || password == "" {
 		return nil, errs.ErrInvalidArgument
 	}
-	store, err := s.openRepository(path)
+	store, err := s.openRepository(s.Workspace(), path)
 	if err != nil {
 		return nil, err
 	}
@@ -112,14 +112,15 @@ func StartRepositoryVerify(path string, id repository.VersionID, password string
 
 // StartRepositoryVerify 从当前会话对应的仓库校验版本
 func (s *RemoteSession) StartRepositoryVerify(path string, id repository.VersionID, password string) (string, error) {
+	w := s.Workspace()
 	if path == "" || id == "" || password == "" {
 		return "", errs.ErrInvalidArgument
 	}
-	store, err := s.openRepository(path)
+	store, err := s.openRepository(w, path)
 	if err != nil {
 		return "", err
 	}
-	return start(jobSpec{kind: KindVerify, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(jobSpec{workspace: w, kind: KindVerify, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		stats, err := backup.VerifyRepository(ctx, store, id, password, backup.VerifyOptions{Progress: emit})
 		return &Result{Files: stats.Files, Bytes: stats.Bytes}, err
 	})
@@ -132,14 +133,15 @@ func StartRepositoryRestore(path string, id repository.VersionID, opts Repositor
 
 // StartRepositoryRestore 从当前会话对应的仓库还原版本
 func (s *RemoteSession) StartRepositoryRestore(path string, id repository.VersionID, opts RepositoryRestoreOptions) (string, error) {
+	w := s.Workspace()
 	if path == "" || id == "" || opts.Dst == "" || opts.Password == "" || opts.Conflict < int(backup.ConflictFail) || opts.Conflict > int(backup.ConflictRename) {
 		return "", errs.ErrInvalidArgument
 	}
-	store, err := s.openRepository(path)
+	store, err := s.openRepository(w, path)
 	if err != nil {
 		return "", err
 	}
-	return start(jobSpec{kind: KindRestore, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return start(jobSpec{workspace: w, kind: KindRestore, archive: path}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		r, err := backup.RestoreRepository(ctx, store, id, opts.Dst, backup.RepositoryRestoreOptions{
 			Password: opts.Password, Progress: emit, Conflict: backup.Conflict(opts.Conflict), Only: opts.Only,
 		})

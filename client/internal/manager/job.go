@@ -57,6 +57,7 @@ type Result struct {
 
 // Snapshot 是作业在某一刻的完整状态，事件和查询发的都是它
 type Snapshot struct {
+	workspace  Workspace
 	ID         string  `json:"id"`
 	Kind       string  `json:"kind"`
 	State      string  `json:"state"`
@@ -81,22 +82,24 @@ var (
 
 // job 是一个作业的可变状态，读写都在 jobsMu 之内
 type job struct {
-	trigger string
-	id      string
-	kind    string
-	taskID  string
-	task    string
-	archive string
-	state   string
-	prog    backup.Progress
-	result  *Result
-	cancel  context.CancelFunc
-	done    chan struct{}
+	workspace Workspace
+	trigger   string
+	id        string
+	kind      string
+	taskID    string
+	task      string
+	archive   string
+	state     string
+	prog      backup.Progress
+	result    *Result
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 // snapshotValue 取一份完整的作业状态，锁内使用；Result 结束后就不再变，可以带到锁外用
 func (j *job) snapshotValue() Snapshot {
 	return Snapshot{
+		workspace:  j.workspace,
 		ID:         j.id,
 		Kind:       j.kind,
 		State:      j.state,
@@ -156,14 +159,24 @@ func skipInfos(skips []backup.Skip) []SkipInfo {
 
 // StartVerify 起一个校验作业并返回作业号
 func StartVerify(archive, password string) (string, error) {
-	return start(jobSpec{kind: KindVerify, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return Workspace{}.StartVerify(archive, password)
+}
+
+// StartVerify 把校验结果写入发起者的历史记录
+func (w Workspace) StartVerify(archive, password string) (string, error) {
+	return start(jobSpec{workspace: w, kind: KindVerify, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		return runVerify(ctx, archive, password, emit)
 	})
 }
 
 // StartRestore 起一个还原作业并返回作业号，conflict 是遇到已有文件的处理办法，only 为空时还原整份归档
 func StartRestore(archive, dst, password string, conflict backup.Conflict, only []string) (string, error) {
-	return start(jobSpec{kind: KindRestore, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+	return Workspace{}.StartRestore(archive, dst, password, conflict, only)
+}
+
+// StartRestore 还原完成后仍沿用启动时的账号
+func (w Workspace) StartRestore(archive, dst, password string, conflict backup.Conflict, only []string) (string, error) {
+	return start(jobSpec{workspace: w, kind: KindRestore, archive: archive}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		opts := backup.UnpackOptions{
 			Conflict: conflict,
 			Only:     only,
@@ -194,12 +207,13 @@ func runVerify(ctx context.Context, archive, password string, emit func(backup.P
 
 // jobSpec 是作业的来源信息，备份带任务 ID 和名字，校验和还原带归档路径
 type jobSpec struct {
-	trigger string
-	claim   func() error
-	kind    string
-	taskID  string
-	task    string
-	archive string
+	workspace Workspace
+	trigger   string
+	claim     func() error
+	kind      string
+	taskID    string
+	task      string
+	archive   string
 }
 
 // progressThrottle 决定一条进度要不要发布：阶段变化必发，同一阶段至少隔 progressInterval。
@@ -305,13 +319,20 @@ func GetJob(id string) (Snapshot, error) {
 	return j.snapshotValue(), nil
 }
 
-// Snapshots 返回全部作业的快照，按启动顺序排好，界面重载后靠它恢复
+// Snapshots 按启动顺序返回游客作业的快照
 func Snapshots() []Snapshot {
+	return Workspace{}.Snapshots()
+}
+
+// Snapshots 只返回当前空间的作业
+func (w Workspace) Snapshots() []Snapshot {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	out := make([]Snapshot, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, j.snapshotValue())
+		if j.workspace == w {
+			out = append(out, j.snapshotValue())
+		}
 	}
 	sort.Slice(out, func(i, k int) bool {
 		a, _ := strconv.Atoi(strings.TrimPrefix(out[i].ID, "job-"))
@@ -337,10 +358,15 @@ func Subscribe(fn func(Snapshot)) func() {
 
 // Cancel 请作业停下来；作业号不存在报错，已经结束的作业无事可做
 func Cancel(id string) error {
+	return Workspace{}.Cancel(id)
+}
+
+// Cancel 对其他空间的作业和不存在的作业返回相同错误
+func (w Workspace) Cancel(id string) error {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	j := jobs[id]
-	if j == nil {
+	if j == nil || j.workspace != w {
 		return errs.Newf(errs.InvalidArgument, "job %q not found", id)
 	}
 	j.cancel()

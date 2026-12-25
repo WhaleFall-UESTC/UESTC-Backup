@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"client/internal/errs"
 )
@@ -46,6 +47,7 @@ func (s *RemoteSession) UpdateProfile(ctx context.Context, p Profile) (Profile, 
 	if err := s.request(ctx, http.MethodPut, "/auth/profile", bytes.NewReader(raw), &saved); err != nil {
 		return Profile{}, err
 	}
+	s.profile = saved
 	return saved, nil
 }
 
@@ -58,4 +60,19 @@ func (s *RemoteSession) Logout(ctx context.Context) error {
 		return nil
 	}
 	return s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
+}
+
+// Account 让重载后的界面与 Go 中仍有效的会话一致，不返回令牌
+func (s *RemoteSession) Account() (Profile, []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.profile, slices.Clone(s.targets)
+}
+
+func (s *RemoteSession) expire() {
+	owner := s.workspace.target
+	s.clear()
+	if s.OnExpired != nil && owner != "" {
+		s.OnExpired(owner)
+	}
 }

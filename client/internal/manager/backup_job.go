@@ -22,17 +22,18 @@ func StartBackup(name, password string) (string, error) {
 
 // StartBackup 使用当前客户端的登录状态运行任务
 func (s *RemoteSession) StartBackup(name, password string) (string, error) {
-	return s.startBackupByName(name, password, backupRun{})
+	return s.startBackupByName(name, password, backupRun{workspace: s.Workspace()})
 }
 
 type backupRun struct {
+	workspace Workspace
 	scheduled bool
 	claim     func() error
 	onResult  func(tasks.Task, error)
 }
 
 func (s *RemoteSession) startBackupByName(name, password string, run backupRun) (string, error) {
-	list, err := ListTasks()
+	list, err := run.workspace.ListTasks()
 	if err != nil {
 		return "", err
 	}
@@ -45,7 +46,7 @@ func (s *RemoteSession) startBackupByName(name, password string, run backupRun) 
 
 func (s *RemoteSession) startTaskBackup(t tasks.Task, password string, run backupRun) (string, error) {
 	algo, ok := taskAlgorithms[t.Algorithm]
-	spec := jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination, trigger: "manual", claim: run.claim}
+	spec := jobSpec{workspace: run.workspace, kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination, trigger: "manual", claim: run.claim}
 	if run.scheduled {
 		spec.trigger = "scheduled"
 	}

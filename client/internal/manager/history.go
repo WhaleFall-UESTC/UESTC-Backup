@@ -41,18 +41,24 @@ type RunRecord struct {
 
 // HistoryPath 返回运行记录文件的全路径
 func HistoryPath() (string, error) {
-	dir, err := configDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "history.json"), nil
+	return Workspace{}.HistoryPath()
+}
+
+// HistoryPath 返回当前空间的运行记录路径
+func (w Workspace) HistoryPath() (string, error) {
+	return w.path("history.json")
 }
 
 // ListHistory 返回最近 200 条运行记录，最新的在最前面
 func ListHistory() ([]RunRecord, error) {
+	return Workspace{}.ListHistory()
+}
+
+// ListHistory 仅访问所选空间的运行记录
+func (w Workspace) ListHistory() ([]RunRecord, error) {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-	path, err := HistoryPath()
+	path, err := w.HistoryPath()
 	if err != nil {
 		return nil, err
 	}
@@ -84,14 +90,14 @@ func recordJob(j *job, started time.Time) error {
 		record.Error = j.result.Message
 		record.Code = j.result.Code
 	}
-	return appendHistory(record)
+	return j.workspace.appendHistory(record)
 }
 
 // appendHistory 把新记录放到最前面，并丢掉超过上限的旧记录
-func appendHistory(record RunRecord) error {
+func (w Workspace) appendHistory(record RunRecord) error {
 	historyMu.Lock()
 	defer historyMu.Unlock()
-	path, err := HistoryPath()
+	path, err := w.HistoryPath()
 	if err != nil {
 		return err
 	}

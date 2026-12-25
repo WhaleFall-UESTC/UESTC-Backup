@@ -22,11 +22,16 @@ import (
 
 // RemoteSession 将令牌限定在一次登录的服务地址，切换账号和刷新仓库串行执行
 type RemoteSession struct {
-	mu      sync.Mutex
-	client  *http.Client
-	server  string
-	token   string
-	targets []string
+	mu         sync.Mutex
+	client     *http.Client
+	server     string
+	token      string
+	targets    []string
+	workspace  Workspace
+	generation uint64
+	passwords  map[scheduledTarget]string
+	profile    Profile
+	OnExpired  func(string)
 }
 
 var remoteID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -74,6 +79,16 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 		s.clear()
 		return nil, Profile{}, err
 	}
+	if len(targets) == 0 {
+		s.clear()
+		return nil, Profile{}, errors.New("账号没有可用的私有仓库")
+	}
+	s.workspace = Workspace{target: targets[0]}
+	s.profile = login.Profile
+	if err := s.workspace.importLegacy(targets); err != nil {
+		s.clear()
+		return nil, Profile{}, err
+	}
 	return targets, login.Profile, nil
 }
 
@@ -104,6 +119,10 @@ func (s *RemoteSession) clear() {
 	}
 	s.client = nil
 	s.targets = nil
+	s.workspace = Workspace{}
+	s.generation++
+	s.passwords = nil
+	s.profile = Profile{}
 	s.server, s.token = "", ""
 }
 
@@ -131,23 +150,40 @@ func (s *RemoteSession) list(ctx context.Context) ([]string, error) {
 		}
 		targets = append(targets, s.server+"/repos/"+repo.ID)
 	}
+	if s.workspace.target != "" && (len(targets) == 0 || targets[0] != s.workspace.target) {
+		s.expire()
+		return nil, errs.New(errs.RemoteLoginRequired)
+	}
 	s.targets = slices.Clone(targets)
 	return targets, nil
 }
 
 // OpenRemote 只将令牌发送给本次登录列出的仓库，任务文件不能指定另一个主机
 func (s *RemoteSession) OpenRemote(target string) (*repository.Remote, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !slices.Contains(s.targets, target) {
-		return nil, errs.New(errs.RemoteLoginRequired)
-	}
-	return repository.NewRemote(s.client, target, s.token), nil
+	return s.openRemote(s.Workspace(), target)
 }
 
-func (s *RemoteSession) openRepository(path string) (repository.EncryptedStore, error) {
+func (s *RemoteSession) openRemote(w Workspace, target string) (*repository.Remote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.workspace != w || !slices.Contains(s.targets, target) {
+		return nil, errs.New(errs.RemoteLoginRequired)
+	}
+	token := s.token
+	store := repository.NewRemote(s.client, target, token)
+	store.OnUnauthorized = func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.token == token {
+			s.expire()
+		}
+	}
+	return store, nil
+}
+
+func (s *RemoteSession) openRepository(w Workspace, path string) (repository.EncryptedStore, error) {
 	if strings.HasPrefix(path, "https://") {
-		return s.OpenRemote(path)
+		return s.openRemote(w, path)
 	}
 	return repository.OpenLocal(path)
 }
@@ -181,7 +217,7 @@ func (s *RemoteSession) readResponse(resp *http.Response, result any) error {
 		if s.token == "" {
 			return errors.New("账号或密码错误")
 		}
-		s.clear()
+		s.expire()
 		return errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
 	case http.StatusConflict:
 		return errors.New("用户名、邮箱或手机号已被使用")
