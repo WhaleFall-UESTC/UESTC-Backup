@@ -72,7 +72,8 @@ def create_app(config=None, *, registry=None, host=None):
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        # 同源表单提交需要保留 Origin 供后端校验
+        response.headers["Referrer-Policy"] = "same-origin"
         return response
 
     def with_cookie(response, token, seconds):
