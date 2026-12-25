@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 type credentials struct {
@@ -105,21 +107,17 @@ func (s *Store) listRepos(w http.ResponseWriter, r *http.Request) {
 }
 
 // 先校验仓库归属，再分派具体操作
-func (s *Store) ownedRepo(next http.Handler) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		ownerRepo := s.sessionRepo(w, r, false)
-		if ownerRepo == "" {
-			return
-		}
-		id := r.PathValue("repo")
-		if !repoID.MatchString(id) {
-			http.Error(w, "invalid repository ID", http.StatusBadRequest)
-			return
-		}
-		if id != ownerRepo {
-			http.NotFound(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
+func (s *Store) ownedRepo(c *gin.Context, id string) {
+	w, r := c.Writer, c.Request
+	owner := s.sessionRepo(w, r, false)
+	switch {
+	case owner == "":
+	case !repoID.MatchString(id):
+		http.Error(w, "invalid repository ID", http.StatusBadRequest)
+	case id != owner:
+		http.NotFound(w, r)
+	default:
+		return
 	}
+	c.Abort()
 }

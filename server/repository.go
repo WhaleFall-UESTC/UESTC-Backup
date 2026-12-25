@@ -14,6 +14,8 @@ import (
 	"slices"
 	"sync"
 	"syscall"
+
+	"github.com/gin-gonic/gin"
 )
 
 var (
@@ -28,9 +30,11 @@ type repository struct {
 	versions *sync.Mutex
 }
 
-func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("repo")
+func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		w, r := c.Writer, c.Request
+		name := c.Param("repo")
+		r.SetPathValue("id", c.Param("id"))
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
