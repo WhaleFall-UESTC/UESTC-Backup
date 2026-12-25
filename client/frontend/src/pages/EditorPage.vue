@@ -63,6 +63,7 @@ const filter = computed(() => ({
   modified_from: modifiedFrom.value.trim(),
   modified_to: modifiedTo.value.trim(),
 }))
+const supportsFilter = computed(() => kind.value !== 'remote_repository')
 const hasFilter = computed(() => Object.values(filter.value).some((value) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== ''))
 const preview = ref<Awaited<ReturnType<typeof api.previewBackup>> | null>(null)
 const previewError = ref('')
@@ -191,7 +192,7 @@ function validate(key: TabKey, cross = true): boolean {
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
     if (sizeError.value) return false
-    if (kind.value !== 'archive' && hasFilter.value) return setError('source', '筛选暂仅支持单文件归档，请清空规则或更改目标类型')
+    if (!supportsFilter.value && hasFilter.value) return setError('source', '远程仓库暂不支持筛选，请清空规则或更改目标类型')
     if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
   if (key === 'target') {
@@ -438,7 +439,7 @@ onMounted(async () => {
           </div>
           <div class="card panel">
             <div class="panel-title">筛选规则</div>
-            <template v-if="kind === 'archive' || hasFilter">
+            <template v-if="supportsFilter || hasFilter">
               <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。路径以 / 分隔并相对于源目录，匹配目录时包含或排除其子树。目录规则匹配目录名或相对路径；文件名规则只匹配名称。同类包含规则满足任意一条即可，不同条件同时满足，排除优先。</p>
               <div class="filter-controls">
                 <label>包含目录<textarea v-model="includeDirs" class="input" rows="2" placeholder="资料*" /></label>
@@ -454,7 +455,7 @@ onMounted(async () => {
               </div>
               <p class="hint">大小和修改时间包含等于边界的文件，目录不受这两项限制。时间格式如 2026-12-25T09:00:00+08:00（须带时区），留空表示不限。</p>
               <p v-if="sizeError" class="field-error" role="alert">{{ sizeError }}</p>
-              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || !!sizeError || kind !== 'archive'" @click="refreshPreview">
+              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || !!sizeError || !supportsFilter" @click="refreshPreview">
                 {{ previewing ? '正在扫描…' : '预览备份' }}
               </button>
               <p v-if="previewError" class="field-error" role="alert">{{ previewError }}</p>
@@ -464,9 +465,21 @@ onMounted(async () => {
                 <ul class="preview-paths">
                   <li v-for="path in preview.paths" :key="path">{{ path }}</li>
                 </ul>
+                <details v-if="preview.excluded?.length">
+                  <summary>主动排除的路径</summary>
+                  <ul class="preview-paths">
+                    <li v-for="path in preview.excluded" :key="path">{{ path }}</li>
+                  </ul>
+                </details>
+                <details v-if="preview.skips?.length">
+                  <summary>读取失败及原因</summary>
+                  <ul class="preview-paths">
+                    <li v-for="skip in preview.skips" :key="skip.path">{{ skip.path }} · {{ skip.reason }}</li>
+                  </ul>
+                </details>
               </div>
             </template>
-            <p v-if="kind !== 'archive'" class="hint">筛选暂仅支持单文件归档。</p>
+            <p v-if="!supportsFilter" class="hint">远程仓库暂不支持筛选。</p>
           </div>
         </div>
       </section>

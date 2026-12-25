@@ -57,19 +57,21 @@ function announce(s: Snapshot) {
     return
   }
   if (!r) return
+  const excluded = r.excluded?.length ? `主动排除 ${r.excluded.length} 项。` : ''
   if (r.skipped > 0 && s.state === 'done') {
-    notify('warn', `${kind}完成，有跳过`, `${subject}跳过了 ${r.skipped} 个文件。`, r.skips)
+    const detail = s.kind === 'backup' ? `有 ${r.skipped} 项读取失败。` : `跳过了 ${r.skipped} 个文件。`
+    notify('warn', `${kind}完成，有跳过`, `${subject}${detail}${excluded}`, r.skips, r.excluded)
   } else if (r.code !== 0) {
-    notify('fail', `${kind}失败`, `${subject}：${r.message}`)
+    notify('fail', `${kind}失败`, `${subject}：${r.message}${excluded}`, r.skips, r.excluded)
   } else if (r.retention_warning) {
-    notify('warn', '备份完成，清理未完成', `${subject}已删除 ${r.expired_versions ?? 0} 版。${r.retention_warning}`)
+    notify('warn', '备份完成，清理未完成', `${subject}已删除 ${r.expired_versions ?? 0} 版。${r.retention_warning}${excluded}`, undefined, r.excluded)
   } else if (r.message) {
-    notify('warn', `${kind}完成，但记录未保存`, r.message)
+    notify('warn', `${kind}完成，但记录未保存`, `${r.message}${excluded}`, undefined, r.excluded)
   } else {
     const title = s.kind === 'backup' ? '备份完成' : s.kind === 'verify' ? '校验通过' : '还原完成'
     const upload = r.uploaded_manifests ? `上传 ${r.uploaded_blocks ?? 0} 个数据块、${r.uploaded_manifests} 份版本清单。` : ''
     const expired = r.expired_versions ? `已删除 ${r.expired_versions} 个到期版本。` : ''
-    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}${expired}`)
+    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}${expired}${excluded}`, undefined, r.excluded)
   }
 }
 
