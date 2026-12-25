@@ -385,6 +385,7 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    tasks: tasks.Task[];
+	    locked_schedules: string[];
 
 	    static createFrom(source: any = {}) {
 	        return new TasksReply(source);
@@ -395,6 +396,7 @@ export namespace main {
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.tasks = this.convertValues(source["tasks"], tasks.Task);
+	        this.locked_schedules = source["locked_schedules"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -531,6 +533,7 @@ export namespace manager {
 	    time: number;
 	    kind: string;
 	    task_id?: string;
+	    trigger?: string;
 	    task?: string;
 	    archive?: string;
 	    state: string;
@@ -553,6 +556,7 @@ export namespace manager {
 	        this.time = source["time"];
 	        this.kind = source["kind"];
 	        this.task_id = source["task_id"];
+	        this.trigger = source["trigger"];
 	        this.task = source["task"];
 	        this.archive = source["archive"];
 	        this.state = source["state"];
@@ -708,6 +712,20 @@ export namespace repository {
 
 export namespace tasks {
 
+	export class Schedule {
+	    interval: string;
+	    next_run: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Schedule(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.interval = source["interval"];
+	        this.next_run = source["next_run"];
+	    }
+	}
 	export class Task {
 	    id: string;
 	    name: string;
@@ -718,6 +736,7 @@ export namespace tasks {
 	    encrypted: boolean;
 	    retention: repository.Retention;
 	    filter?: backup.Filter;
+	    schedule?: Schedule;
 
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -734,6 +753,7 @@ export namespace tasks {
 	        this.encrypted = source["encrypted"];
 	        this.retention = this.convertValues(source["retention"], repository.Retention);
 	        this.filter = this.convertValues(source["filter"], backup.Filter);
+	        this.schedule = this.convertValues(source["schedule"], Schedule);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

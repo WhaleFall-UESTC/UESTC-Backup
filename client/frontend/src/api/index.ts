@@ -62,10 +62,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function listTasks(): Promise<Task[]> {
+export async function listTasks(): Promise<main.TasksReply> {
   const r = await app.ListTasks()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r.tasks
+  return r
 }
 
 export async function listHistory(): Promise<RunRecord[]> {

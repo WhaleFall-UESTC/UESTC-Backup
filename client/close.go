@@ -14,7 +14,13 @@ const (
 )
 
 // beforeClose 在作业运行时先确认，用户确认后等作业清理完再允许关窗
-func (a *App) beforeClose(ctx context.Context) bool {
+func (a *App) beforeClose(ctx context.Context) (keepOpen bool) {
+	a.stopScheduler()
+	defer func() {
+		if keepOpen {
+			a.startScheduler()
+		}
+	}()
 	if !manager.HasRunning() {
 		return false
 	}

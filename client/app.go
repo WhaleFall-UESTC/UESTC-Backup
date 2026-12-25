@@ -24,6 +24,8 @@ type App struct {
 	ctx          context.Context
 	unsubJob     func()
 	remote       manager.RemoteSession
+	scheduler    *manager.Scheduler
+	stopSchedule func()
 	remoteOrigin string
 	remoteCert   string
 }
@@ -36,6 +38,7 @@ func NewApp() *App {
 // startup 保存上下文并订阅作业事件，之后前端经 job:progress、job:finished 收快照
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.scheduler = manager.NewScheduler(&a.remote)
 	a.unsubJob = manager.Subscribe(func(s manager.Snapshot) {
 		name := "job:progress"
 		if s.State != manager.StateRunning {
@@ -43,10 +46,12 @@ func (a *App) startup(ctx context.Context) {
 		}
 		runtime.EventsEmit(a.ctx, name, s)
 	})
+	a.startScheduler()
 }
 
 // shutdown 退订作业事件，窗口关掉后不再往死掉的上下文发事件
 func (a *App) shutdown(_ context.Context) {
+	a.stopScheduler()
 	a.unsubJob()
 }
 
@@ -54,12 +59,6 @@ func (a *App) shutdown(_ context.Context) {
 type Reply struct {
 	Code    int    `json:"code"`
 	Message string `json:"message,omitempty"`
-}
-
-// TasksReply 是任务列表的返回值
-type TasksReply struct {
-	Reply
-	Tasks []tasks.Task `json:"tasks"`
 }
 
 // HistoryReply 是运行记录列表的返回值
@@ -139,18 +138,6 @@ func reply(err error) Reply {
 	return Reply{Code: code, Message: err.Error()}
 }
 
-// ListTasks 读出全部任务；还没有任务文件时是空列表，不让 null 到前端
-func (a *App) ListTasks() TasksReply {
-	list, err := manager.ListTasks()
-	if err != nil {
-		return TasksReply{Reply: reply(err)}
-	}
-	if list == nil {
-		list = []tasks.Task{}
-	}
-	return TasksReply{Tasks: list}
-}
-
 // ListHistory 读出最近 200 条运行记录，最新的在最前面
 func (a *App) ListHistory() HistoryReply {
 	list, err := manager.ListHistory()
@@ -217,6 +204,9 @@ func (a *App) DeleteTask(name string, removeArchive bool) Reply {
 
 // StartBackup 起一个备份作业，成功时带作业号，进度和结果看事件
 func (a *App) StartBackup(name, password string) JobReply {
+	if a.scheduler != nil {
+		return startJob(a.scheduler.StartBackup(name, password))
+	}
 	return startJob(a.remote.StartBackup(name, password))
 }
 

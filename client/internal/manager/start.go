@@ -20,11 +20,17 @@ func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progres
 			return "", errs.Newf(errs.JobBusy, "job %s is still running", other.id)
 		}
 	}
+	if spec.claim != nil {
+		if err := spec.claim(); err != nil {
+			return "", err
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	nextJobID++
 	j := &job{
 		id:      fmt.Sprintf("job-%d", nextJobID),
 		kind:    spec.kind,
+		trigger: spec.trigger,
 		taskID:  spec.taskID,
 		task:    spec.task,
 		archive: spec.archive,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, taskByName, tasks } from '../store/tasks'
+import { loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
@@ -94,6 +94,7 @@ async function refreshPreview() {
     if (request === previewRequest) previewing.value = false
   }
 }
+const interval = ref('')
 const localDir = ref('')
 const remoteTarget = ref('')
 const mode = ref('all')
@@ -234,6 +235,7 @@ async function save() {
     algorithm: algo.value,
     encrypted: encrypted.value,
     retention: retention.value,
+    schedule: kind.value !== 'archive' && interval.value ? { interval: interval.value } : undefined,
     filter: hasFilter.value ? filter.value : undefined,
   })
   try {
@@ -316,6 +318,7 @@ onMounted(async () => {
   modifiedFrom.value = t.filter?.modified_from ?? ''
   modifiedTo.value = t.filter?.modified_to ?? ''
   kind.value = targetKind(t)
+  interval.value = t.schedule?.interval ?? ''
   mode.value = t.retention?.mode || 'all'
   amount.value = t.retention?.value || ''
   if (kind.value === 'local_repository') {
@@ -533,8 +536,24 @@ onMounted(async () => {
         <h2 class="page-title">计划</h2>
         <div class="card panel">
           <div class="panel-title">自动运行</div>
-          <p class="hint">定时备份还没有做。任务建好以后，在首页点“立即备份”。</p>
-          <div class="schedule-summary"><span>任务不会自动运行。</span><span v-if="kind === 'archive'">每次备份都覆盖同一份归档。</span></div>
+          <p v-if="kind === 'archive'" class="hint">定时备份仅适用于增量仓库。</p>
+          <div v-else class="form-row">
+            <label for="ed-interval">备份周期</label>
+            <div class="field">
+              <select id="ed-interval" v-model="interval" class="select">
+                <option value="">停用</option>
+                <option value="hour">每小时</option>
+                <option value="day">每天</option>
+                <option value="week">每周</option>
+              </select>
+              <template v-if="interval">
+                <span class="hint">应用打开时才会执行。每次打开应用后，请先手动备份一次以解锁计划。</span>
+                <span v-if="editing?.schedule?.interval === interval && editing.target_kind === kind && editing.destination === dest" class="hint">
+                  下次定时备份 {{ scheduleStatus(editing) }}
+                </span>
+              </template>
+            </div>
+          </div>
         </div>
       </section>
 

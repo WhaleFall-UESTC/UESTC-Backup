@@ -4,7 +4,7 @@ import { clearAccount } from './account'
 import * as api from '../api'
 import type { Snapshot } from '../api'
 import { fmtSize, fmtDur, kindLabel } from '../format'
-import { recordRun } from './tasks'
+import { loadTasks, recordRun, tasks } from './tasks'
 import { loadHistory } from './history'
 import { notify } from './notices'
 
@@ -18,8 +18,11 @@ function apply(s: Snapshot) {
     return
   }
   if (s.result?.code === api.ErrCode.RemoteLoginRequired) clearAccount()
-  currentJob.value = null
+  if (currentJob.value?.id === s.id) currentJob.value = null
   lastJob.value = s
+  if (s.kind === 'backup' && tasks.value.some((t) => t.id === s.task_id && t.schedule)) {
+    loadTasks().catch((e) => notify('warn', '计划状态读不出来', e instanceof Error ? e.message : String(e)))
+  }
   recordFinished(s)
   announce(s)
   loadHistory().catch((e) => notify('warn', '运行记录读不出来', e instanceof Error ? e.message : String(e)))
@@ -81,6 +84,7 @@ let inited = false
 export function initJobs() {
   if (inited) return
   inited = true
+  EventsOn('schedule:error', (message: string) => notify('fail', '定时备份无法运行', message))
   EventsOn('job:progress', (s: Snapshot) => apply(s))
   EventsOn('job:finished', (s: Snapshot) => apply(s))
   api.getJobs().then((snaps) => {

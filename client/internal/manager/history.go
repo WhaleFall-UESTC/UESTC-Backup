@@ -25,6 +25,7 @@ type RunRecord struct {
 	Time     int64      `json:"time"` // 毫秒时间戳
 	Kind     string     `json:"kind"`
 	TaskID   string     `json:"task_id,omitempty"`
+	Trigger  string     `json:"trigger,omitempty"`
 	Task     string     `json:"task,omitempty"`
 	Archive  string     `json:"archive,omitempty"`
 	State    string     `json:"state"`
@@ -66,6 +67,7 @@ func recordJob(j *job, started time.Time) error {
 		Time:     finished.UnixMilli(),
 		Kind:     j.kind,
 		TaskID:   j.taskID,
+		Trigger:  j.trigger,
 		Task:     j.task,
 		Archive:  j.archive,
 		State:    j.state,
