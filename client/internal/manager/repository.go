@@ -2,6 +2,7 @@ package manager
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"client/internal/backup"
@@ -12,7 +13,7 @@ import (
 
 func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string) (string, error) {
 	if password == "" {
-		return "", errs.Newf(errs.InvalidArgument, "请输入仓库口令")
+		return "", errs.Wrap(errors.New("请输入仓库口令解锁备份"), errs.InvalidArgument)
 	}
 	var store repository.EncryptedStore
 	var err error
@@ -32,6 +33,9 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 		}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
 		if remote, ok := store.(*repository.Remote); ok {
+			if errors.Is(err, errs.ErrWrongPassword) {
+				err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
+			}
 			result.UploadedBlocks = remote.UploadedBlocks
 			result.UploadedManifests = remote.UploadedManifests
 		}
