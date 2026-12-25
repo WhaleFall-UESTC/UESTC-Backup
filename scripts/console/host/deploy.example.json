@@ -1,5 +1,9 @@
 {
     "compose_file": "/srv/uestc-backup/compose.yaml",
     "project": "uestc-backup",
-    "service": "backup"
+    "service": "backup",
+    "image": "uestc-backup-server",
+    "mirror": "ghcr.nju.edu.cn/whalefall-uestc/uestc-backup-server",
+    "source_repo": "git@github.com:WhaleFall-UESTC/UESTC-Backup.git",
+    "goproxy": "https://goproxy.cn,direct"
 }

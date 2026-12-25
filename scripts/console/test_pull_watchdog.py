@@ -72,7 +72,7 @@ class PullWatchdogTest(unittest.TestCase):
 
     def pull(self, mode, **kwargs):
         self.globals["DOCKER_ENV"] = {**os.environ, "STUB_MODE": mode, "STUB_INGEST": str(self.ingest)}
-        return self.compose.pull("ghcr.example/app@sha256:" + "0" * 64, **kwargs)
+        return self.compose.watch((*self.globals["DOCKER"], "ghcr.example/app@sha256:" + "0" * 64), **kwargs)
 
     def test_finished_pull_succeeds(self):
         self.assertIsNone(self.pull("ok"))

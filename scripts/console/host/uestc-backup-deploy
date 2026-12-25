@@ -4,19 +4,28 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 
 REPOSITORY = "ghcr.io/whalefall-uestc/uestc-backup-server"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 REVISION = re.compile(r"[0-9a-f]{40}")
+REFERENCE = re.compile(r"[a-z0-9][a-z0-9.:/_-]*")
+GOPROXY = re.compile(r"[A-Za-z0-9.,:+~/-]+")
+VERSION_LIMIT = 50
 CONFIG = Path("/etc/uestc-backup-console/deploy.json")
 STATE = Path("/var/lib/uestc-backup-deploy")
+# 源码 clone 和构建目录固定在 STATE 下，凭据只由 root 读取
+SOURCE = STATE / "source"
+BUILD = STATE / "build"
 # containerd 镜像库的下载中转目录，拉取时层文件先落在这里再提交；依赖 Docker 使用 containerd 镜像存储
 INGEST = Path("/var/lib/containerd/io.containerd.content.v1.content/ingest")
 DOCKER = ("/usr/bin/docker", "-H", "unix:///var/run/docker.sock")
@@ -25,6 +34,16 @@ DOCKER_ENV = {
     "HOME": "/root",
     "DOCKER_CONFIG": "/etc/uestc-backup-console/docker",
     "LANG": "C.UTF-8",
+}
+GIT_ENV = {
+    "PATH": "/usr/bin:/bin",
+    "HOME": "/root",
+    "LANG": "C.UTF-8",
+    "GIT_SSH_COMMAND": (
+        "ssh -i /etc/uestc-backup-console/deploy_key"
+        " -o UserKnownHostsFile=/etc/uestc-backup-console/known_hosts"
+        " -o StrictHostKeyChecking=yes"
+    ),
 }
 
 
@@ -61,6 +80,15 @@ class Compose:
             re.fullmatch(r"[a-z0-9][a-z0-9_-]*", value) for value in (self.project, self.service)
         ):
             raise ValueError("invalid host configuration")
+        self.mirror = config.get("mirror", "")
+        self.image = config.get("image", "")
+        self.goproxy = config.get("goproxy", "")
+        self.source_repo = config.get("source_repo", "")
+        for value, pattern in (
+            (self.mirror, REFERENCE), (self.image, REFERENCE), (self.goproxy, GOPROXY), (self.source_repo, GOPROXY),
+        ):
+            if not isinstance(value, str) or ".." in value or (value and not pattern.fullmatch(value)):
+                raise ValueError("invalid host configuration")
         self.override = STATE / "image.yaml"
 
     def docker(self, *args, timeout=8, capture=False):
@@ -75,10 +103,17 @@ class Compose:
         if override is not None:
             files.extend(["-f", str(override)])
         elif self.override.is_file():
-            files.extend(["-f", str(self.override)])
+            files.extend(["-f", str(override)])
         return self.docker(
             "compose", "-p", self.project, *files, *args, timeout=timeout, capture=capture,
         )
+
+    def git(self, *args, timeout=15, check=True):
+        return subprocess.run(
+            ("git", "-C", str(SOURCE), *args), env=GIT_ENV,
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=check, timeout=timeout,
+            stdout=subprocess.PIPE if check else subprocess.DEVNULL, text=True,
+        ).stdout
 
     def inspect(self):
         ids = self.compose("ps", "--all", "--quiet", self.service, capture=True).split()
@@ -99,13 +134,15 @@ class Compose:
             image_id, capture=True,
         ).splitlines()
         revision = json.loads(info[0]) or ""
+        prefixes = [REPOSITORY + "@"] + ([self.mirror + "@"] if self.mirror else [])
         digests = json.loads(info[1]) or []
-        prefix = REPOSITORY + "@"
         pinned = [
-            name.removeprefix(prefix) for name in digests
-            if name.startswith(prefix) and DIGEST.fullmatch(name.removeprefix(prefix))
+            name[len(prefix):] for name in digests for prefix in prefixes
+            if name.startswith(prefix) and DIGEST.fullmatch(name[len(prefix):])
         ]
-        expected = reference.removeprefix(prefix)
+        expected = reference
+        for prefix in prefixes:
+            expected = expected.removeprefix(prefix)
         digest = expected if expected in pinned else pinned[0] if len(pinned) == 1 else ""
         return {
             "status": "running" if running == "true" else "stopped",
@@ -114,9 +151,26 @@ class Compose:
             "revision": revision if REVISION.fullmatch(revision) else "",
         }
 
-    def pull(self, image, stall_seconds=180, max_seconds=1800):
-        # docker 非 TTY 拉取在慢速下载期间不吐进度行，存活判定以 ingest 字节增量为准，输出行只作补充
-        command = (*DOCKER, "pull", image)
+    def fetch_source(self):
+        # origin 必须与配置的源仓库一致，防止 clone 被指到别的地址后仍然部署
+        if not self.source_repo or self.git("remote", "get-url", "origin").strip() != self.source_repo:
+            raise ValueError("source clone does not match source_repo")
+        self.git("fetch", "origin", "master", timeout=120, check=False)
+
+    def versions(self):
+        # fetch 失败时退回上次抓取的 origin/master，网络抖动不影响列表展示
+        self.fetch_source()
+        output = self.git("log", "--format=%H%x20%ct", f"-n{VERSION_LIMIT}", "origin/master")
+        entries = []
+        for line in output.splitlines():
+            sha, stamp = line.split()
+            if not REVISION.fullmatch(sha) or not stamp.isdigit():
+                raise ValueError("invalid git log output")
+            entries.append({"sha": sha, "committed": datetime.fromtimestamp(int(stamp), timezone.utc).isoformat()})
+        return entries
+
+    def watch(self, command, stall_seconds=180, max_seconds=1800):
+        # 非 TTY 子进程在慢速下载或编译期间不吐进度行，存活判定以 ingest 字节增量为准，输出行只作补充
         process = subprocess.Popen(
             command, cwd=self.file.parent, env=DOCKER_ENV,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
@@ -164,23 +218,68 @@ class Compose:
         if process.wait() != 0:
             raise subprocess.CalledProcessError(process.returncode, command)
 
-    def apply(self, image):
+    def pull_image(self, digest):
+        # 国内 mirror 缺新镜像或整体不可用时退回上游，拉取成功者进入重建
+        candidates = []
+        if self.mirror:
+            candidates.append((f"{self.mirror}@{digest}", 60, 300))
+        candidates.append((f"{REPOSITORY}@{digest}", 180, 1800))
+        failure = None
+        for image, stall, deadline in candidates:
+            print("pulling", flush=True)
+            try:
+                self.watch((*DOCKER, "pull", image), stall, deadline)
+                return image
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+                failure = exc
+        raise failure
+
+    def build(self, sha):
+        if not self.source_repo or not self.image:
+            raise ValueError("build channel requires source_repo and image")
+        print("fetching", flush=True)
+        self.fetch_source()
+        self.git("cat-file", "-e", f"{sha}^{{commit}}")
+        print("building", flush=True)
+        shutil.rmtree(BUILD, ignore_errors=True)
+        BUILD.mkdir(parents=True)
+        archive = STATE / "source.tar"
+        try:
+            self.git("archive", "--format=tar", "-o", str(archive), sha, "server", timeout=60)
+            # git archive 的条目路径不含绝对路径和上级引用，可以安全解包
+            with tarfile.open(archive) as bundle:
+                bundle.extractall(BUILD)
+        finally:
+            archive.unlink(missing_ok=True)
+        command = (
+            *DOCKER, "build", "--label", f"org.opencontainers.image.revision={sha}", "-t", f"{self.image}:{sha}",
+        )
+        if self.goproxy:
+            command += ("--build-arg", f"GOPROXY={self.goproxy}")
+        self.watch((*command, str(BUILD / "server")), 300, 1800)
+
+    def recreate(self, image):
+        print("recreating", flush=True)
+        with tempfile.NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as f:
+            path = Path(f.name)
+            json.dump({"services": {self.service: {"image": image}}}, f)
+        try:
+            self.compose(
+                "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate",
+                self.service, override=path, timeout=120,
+            )
+            os.replace(path, self.override)
+        finally:
+            path.unlink(missing_ok=True)
+
+    def apply(self, reference):
         with (STATE / "deploy.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            print("pulling", flush=True)
-            self.pull(image)
-            print("recreating", flush=True)
-            with tempfile.NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as f:
-                path = Path(f.name)
-                json.dump({"services": {self.service: {"image": image}}}, f)
-            try:
-                self.compose(
-                    "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate",
-                    self.service, override=path, timeout=120,
-                )
-                os.replace(path, self.override)
-            finally:
-                path.unlink(missing_ok=True)
+            if REVISION.fullmatch(reference):
+                self.build(reference)
+                self.recreate(f"{self.image}:{reference}")
+            else:
+                self.recreate(self.pull_image(reference.removeprefix(REPOSITORY + "@")))
 
 
 def main():
@@ -189,13 +288,18 @@ def main():
     if command == "inspect\n":
         print(json.dumps(Compose().inspect()))
         return 0
-    image = command.removeprefix("apply ").removesuffix("\n")
-    prefix = REPOSITORY + "@"
-    if command != f"apply {image}\n" or not image.startswith(prefix):
+    if command == "versions\n":
+        print(json.dumps(Compose().versions()))
+        return 0
+    reference = command.removeprefix("apply ").removesuffix("\n")
+    if command != f"apply {reference}\n":
         return 2
-    if not DIGEST.fullmatch(image.removeprefix(prefix)):
+    digest = reference.removeprefix(REPOSITORY + "@")
+    if reference.startswith(REPOSITORY + "@") and not DIGEST.fullmatch(digest):
         return 2
-    Compose().apply(image)
+    if not reference.startswith(REPOSITORY + "@") and not REVISION.fullmatch(reference):
+        return 2
+    Compose().apply(reference)
     return 0
 
 
