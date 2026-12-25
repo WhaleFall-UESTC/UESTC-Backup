@@ -71,3 +71,31 @@ test('通知自动收起后铃铛清除红点，历史仍可查阅', async (t) =
   store.hubOpen.value = true
   assert.match(await renderToString(createSSRApp(NoticeHub)), /备份完成/)
 })
+
+test('远端备份失败时显示恢复提示，漏读记录不覆盖上次成功时间', async (t) => {
+  const jobs = await server.ssrLoadModule('/src/store/jobs.ts')
+  const tasks = await server.ssrLoadModule('/src/store/tasks.ts')
+  const handlers = new Map<string, (event: unknown) => void>()
+  const runtime = { EventsOnMultiple: (name: string, fn: (event: unknown) => void) => handlers.set(name, fn) }
+  const App = { GetJobs: async () => [], ListHistory: async () => ({ code: 0, history: [] }) }
+  Object.defineProperty(globalThis, 'window', { value: { runtime, go: { main: { App } } }, configurable: true })
+  t.after(() => Reflect.deleteProperty(globalThis, 'window'))
+  jobs.initJobs()
+  const finish = handlers.get('job:finished')!
+  for (const [code, message] of [
+    [5, '远端服务暂不可用，请检查网络和服务状态后重试'],
+    [5, '远端仓库空间不足，请释放空间后重试'],
+    [11, '会话已过期，请重新登录'],
+    [8, '仓库口令无效，请重新解锁后重试'],
+  ] as const) {
+    tasks.recordRun('remote', { state: 'ok', at: 123 })
+    const result = { code, message, skipped: 1, skips: [{ path: 'busy.txt', reason: 'busy' }] }
+    finish({ kind: 'backup', task: '远端', task_id: 'remote', state: 'failed', result })
+    assert.equal(tasks.lastRuns.value.remote.state, 'fail')
+    assert.equal(tasks.lastRuns.value.remote.okAt, 123)
+    const html = await renderToString(createSSRApp(NoticeHub))
+    assert.match(html, /备份失败/)
+    assert.ok(html.includes(message))
+    assert.doesNotMatch(html, /备份完成/)
+  }
+})
