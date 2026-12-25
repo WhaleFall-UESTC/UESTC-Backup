@@ -39,7 +39,17 @@ func Scan(root string) ([]Entry, []Skip, error) {
 
 // scanFS 是 Scan 的主体。文件系统做成参数，是为了能用读不了目录的假文件系统来测
 func scanFS(fsys fs.FS, root string) (entries []Entry, skips []Skip, err error) {
+	return scanFSWhere(fsys, root, nil)
+}
+
+func scanFSWhere(fsys fs.FS, root string, exclude func(string, fs.DirEntry) bool) (entries []Entry, skips []Skip, err error) {
 	err = fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+		if name != "." && err == nil && exclude != nil && exclude(name, d) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
 		switch {
 		case err != nil && name == ".":
 			return err
