@@ -30,10 +30,6 @@ export function DeleteTask(arg1, arg2) {
   return window['go']['main']['App']['DeleteTask'](arg1, arg2);
 }
 
-export function ForgetRemote() {
-  return window['go']['main']['App']['ForgetRemote']();
-}
-
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -62,8 +58,12 @@ export function ListTasks() {
   return window['go']['main']['App']['ListTasks']();
 }
 
-export function LoginRemote(arg1, arg2, arg3, arg4) {
-  return window['go']['main']['App']['LoginRemote'](arg1, arg2, arg3, arg4);
+export function LoginRemote(arg1, arg2) {
+  return window['go']['main']['App']['LoginRemote'](arg1, arg2);
+}
+
+export function LogoutRemote() {
+  return window['go']['main']['App']['LogoutRemote']();
 }
 
 export function OpenFolder(arg1) {
@@ -92,6 +92,10 @@ export function PickFolder(arg1) {
 
 export function PreviewRetention(arg1, arg2) {
   return window['go']['main']['App']['PreviewRetention'](arg1, arg2);
+}
+
+export function RegisterRemote(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RegisterRemote'](arg1, arg2, arg3, arg4);
 }
 
 export function SaveSettings(arg1) {
@@ -124,4 +128,8 @@ export function StartRestore(arg1, arg2, arg3, arg4, arg5) {
 
 export function StartVerify(arg1, arg2) {
   return window['go']['main']['App']['StartVerify'](arg1, arg2);
+}
+
+export function UpdateProfile(arg1) {
+  return window['go']['main']['App']['UpdateProfile'](arg1);
 }

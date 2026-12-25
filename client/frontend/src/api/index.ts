@@ -1,3 +1,4 @@
+import { account, clearAccount, type Profile } from '../store/account'
 import * as app from '../../wailsjs/go/main/App'
 import type { main, manager, repository, tasks } from '../../wailsjs/go/models'
 
@@ -57,6 +58,7 @@ export class ApiError extends Error {
   constructor(code: number, message?: string) {
     super(message ?? '未知错误')
     this.code = code
+    if (code === ErrCode.RemoteLoginRequired) clearAccount()
   }
 }
 
@@ -123,19 +125,38 @@ export async function previewRetention(path: string, policy: repository.Retentio
   return r.versions ?? []
 }
 
-export async function loginRemote(address: string, username: string, password: string, certificate: string) {
-  const r = await app.LoginRemote(address, username, password, certificate)
+export async function registerRemote(username: string, email: string, phone: string, password: string) {
+  const r = await app.RegisterRemote(username, email, phone, password)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r.targets
+}
+
+export async function loginRemote(username: string, password: string) {
+  clearAccount()
+  const r = await app.LoginRemote(username, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  account.value = { profile: r.profile, targets: r.targets ?? [] }
+}
+
+export async function updateProfile(profile: Profile) {
+  const session = account.value
+  const r = await app.UpdateProfile(profile)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  if (session && session === account.value) account.value = { ...session, profile: r.profile }
 }
 
 export async function listRemoteRepositories() {
+  const session = account.value
   const r = await app.ListRemoteRepositories()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r.targets
+  if (session && session === account.value) account.value = { ...session, targets: r.targets ?? [] }
+  return r.targets ?? []
 }
 
-export const forgetRemote = app.ForgetRemote
+export async function logoutRemote() {
+  clearAccount()
+  const r = await app.LogoutRemote()
+  if (r.code !== 0 && r.code !== ErrCode.RemoteLoginRequired) throw new ApiError(r.code, r.message)
+}
 
 export async function browseArchive(path: string, password: string): Promise<ArchiveRecord[]> {
   const r = await app.BrowseArchive(path, password)

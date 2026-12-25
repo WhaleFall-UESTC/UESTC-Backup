@@ -17,3 +17,9 @@ export function retentionPolicy(mode: string, amount: number | '') {
   if (!amount || !Number.isInteger(amount) || amount < 1 || amount > 2147483647) return null
   return { mode, value: amount }
 }
+
+export function displayPath(path: string) {
+  if (!path.startsWith('https://')) return path
+  const id = /\/repos\/([a-z0-9_-]+)$/.exec(path)?.[1]
+  return id ? '远端仓库 · ' + id.slice(0, 8) : '远端仓库'
+}

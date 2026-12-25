@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { clearAccount } from './account'
 import * as api from '../api'
 import type { Snapshot } from '../api'
 import { fmtSize, fmtDur, kindLabel } from '../format'
@@ -16,6 +17,7 @@ function apply(s: Snapshot) {
     currentJob.value = s
     return
   }
+  if (s.result?.code === api.ErrCode.RemoteLoginRequired) clearAccount()
   currentJob.value = null
   lastJob.value = s
   recordFinished(s)
