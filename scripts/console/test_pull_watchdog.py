@@ -117,6 +117,43 @@ class PullWatchdogTest(unittest.TestCase):
         self.assertIsNone(self.pull("stderr", stall_seconds=1, max_seconds=10))
         self.assertGreaterEqual(time.monotonic() - start, 2, "process was killed before it finished")
 
+    def test_versions_lists_only_the_master_tip(self):
+        root = self.globals["STATE"].parent
+        origin, dev, clone = root / "origin.git", root / "dev", root / "clone"
+        self.globals["GIT_ENV"] = env = {
+            **os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.com",
+            "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.com",
+        }
+
+        def git(*args, cwd=dev):
+            return subprocess.run(
+                ("git", *args), cwd=cwd, env=env, check=True, text=True,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            ).stdout.strip()
+
+        def commit(*paths):
+            for path in paths:
+                (dev / path).parent.mkdir(parents=True, exist_ok=True)
+                (dev / path).write_text(path, encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", " ".join(paths))
+            return git("rev-parse", "HEAD")
+
+        git("init", "-q", "--bare", str(origin), cwd=root)
+        git("init", "-q", "-b", "master", str(dev), cwd=root)
+        commit("server/main.go")
+        git("remote", "add", "origin", origin.as_posix())
+        git("push", "-q", "-u", "origin", "master")
+        git("clone", "-q", origin.as_posix(), str(clone), cwd=root)
+        # 顶端提交没改 server/ 也照样列出：部署最新代码构建的就是 master 顶端
+        tip = commit("client/only.txt")
+        git("push", "-q", "origin", "master")
+
+        self.globals.update(SOURCE=clone, GIT_ENV=env)
+        self.compose.source_repo = origin.as_posix()
+        self.assertEqual([entry["sha"] for entry in self.compose.versions()], [tip])
+
     def test_source_repo_with_at_sign_is_accepted(self):
         config = self.globals["CONFIG"]
         config.write_text(json.dumps({

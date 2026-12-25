@@ -7,9 +7,9 @@
 控制台支持两个部署来源，版本列表按"来源"区分：
 
 - **GHCR**：部署 CI 发布到 `ghcr.io/whalefall-uestc/uestc-backup-server` 的镜像，按镜像摘要钉定。包是公开镜像，拉取优先走 `deploy.json` 里 `mirror` 配置的国内镜像源（默认 `ghcr.nju.edu.cn` 前缀；换成 `ghcr.m.daocloud.io` 需先在 DaoCloud/public-image-mirror 提 issue 加白名单），mirror 缺该镜像时自动退回上游
-- **源码**：按提交 SHA 从宿主机上的源码 clone 执行 `docker build` 后部署。受限入口校验 clone 的 origin 与 `source_repo` 一致，构建前再次 fetch 并确认提交存在。回滚到构建过的旧提交不需要重新构建，本地镜像直接重建容器
+- **源码**：版本列表只列 master 顶端一个提交，页面上标为"master 最新"。选中后受限入口校验 clone 的 origin 与 `source_repo` 一致，构建前再次 fetch 并确认提交存在，再按该提交 SHA 执行 `docker build` 并部署。构建只在页面上手动触发，master 有新提交时不会自动构建。回滚到构建过的旧提交不需要重新构建，本地镜像直接重建容器
 
-两个来源共用一套版本编号，按首次出现在版本列表的先后从 1 分配，保存在 `/var/lib/uestc-backup-console/console.sqlite3`。
+两个来源共用一套版本编号，按首次出现在版本列表的先后从 1 分配，保存在 `/var/lib/uestc-backup-console/console.sqlite3`。源码那一行显示"master 最新"，不显示编号。
 
 ## 宿主机准备
 
