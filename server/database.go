@@ -90,6 +90,9 @@ func (s *Store) connect(u *url.URL) error {
 			return err
 		}
 	}
+	if _, err := s.db.Exec(upgradeProfiles); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec("DELETE FROM sessions"); err != nil {
 		return err
 	}

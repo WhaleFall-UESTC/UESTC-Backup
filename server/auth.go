@@ -16,6 +16,8 @@ import (
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Email    string `json:"email"`
+	Phone    string `json:"phone"`
 }
 
 func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
@@ -33,10 +35,20 @@ func (s *Store) registerUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := s.register(r.Context(), c.Username, c.Password)
+	var err error
+	if r.URL.Path == "/auth/register" && c.Email == "" && c.Phone == "" {
+		err = s.register(r.Context(), c.Username, c.Password)
+	} else {
+		p := profile{Username: c.Username, Email: c.Email, Phone: c.Phone, Avatar: defaultAvatar}
+		if !p.normalize() {
+			http.Error(w, "invalid profile", http.StatusBadRequest)
+			return
+		}
+		err = s.createAccount(r.Context(), p, c.Password)
+	}
 	switch {
 	case errors.Is(err, fs.ErrExist):
-		http.Error(w, "username already registered", http.StatusConflict)
+		http.Error(w, "identifier already registered", http.StatusConflict)
 	case err != nil:
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 	default:
@@ -58,6 +70,16 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 		return
 	}
+	p, err := s.readProfile(r.Context(), repo)
+	if err == nil && p.Username == "" {
+		p = profile{Username: c.Username, Avatar: defaultAvatar}
+		_, err = s.db.ExecContext(r.Context(), `UPDATE accounts SET profile=jsonb_build_object('username',$1::text,'avatar',$2::text)
+ WHERE repo_id=$3 AND profile IS NULL`, c.Username, defaultAvatar, repo)
+	}
+	if err != nil {
+		http.Error(w, "account unavailable", http.StatusInternalServerError)
+		return
+	}
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
 	_, err = s.db.ExecContext(r.Context(), `WITH expired AS (DELETE FROM sessions WHERE expires_at<=now())
@@ -67,7 +89,7 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]string{"token": token})
+	_ = json.NewEncoder(w).Encode(map[string]any{"token": token, "profile": p})
 }
 
 func (s *Store) sessionRepo(w http.ResponseWriter, r *http.Request, revoke bool) string {
