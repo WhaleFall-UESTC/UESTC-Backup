@@ -151,13 +151,63 @@ func TestScheduleCredentialDiscard(t *testing.T) {
 	}
 }
 
+func TestSavedScheduleCredentialFollowsWorkspace(t *testing.T) {
+	useTempConfig(t)
+	owner := Workspace{target: "https://example.org/repos/alice"}
+	other := Workspace{target: "https://example.org/repos/bob"}
+	task := tasks.Task{Name: "saved", Source: flatSource(t, 1), Destination: t.TempDir(), TargetKind: tasks.TargetLocal,
+		Algorithm: "none", Schedule: &tasks.Schedule{Interval: "hour"}}
+	if err := owner.AddTask(task); err != nil {
+		t.Fatal(err)
+	}
+	list, err := owner.ListTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task = list[0]
+	// 即使迁移数据被复制，两个空间的相同任务仍使用独立凭据
+	otherPath, err := other.TasksPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := saveTasks(otherPath, list); err != nil {
+		t.Fatal(err)
+	}
+	r := &RemoteSession{workspace: owner}
+	s := NewScheduler(r)
+	credentials := testScheduleCredentials{}
+	s.credentials = credentials
+	id, err := s.StartBackupWithCredential(task.ID, "fixture password")
+	if err != nil || waitState(t, id).State != StateDone {
+		t.Fatalf("authorized backup = %q, %v", id, err)
+	}
+	r.clear()
+	r.workspace = other
+	s.now = func() time.Time { return time.UnixMilli(task.Schedule.NextRun) }
+	assertScheduleBlocked(t, s, task)
+	if err := s.RevokeCredential(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.clear()
+	r.workspace = owner
+	s = NewScheduler(r)
+	s.credentials = credentials
+	s.now = func() time.Time { return time.UnixMilli(task.Schedule.NextRun) }
+	if locked, saved := s.CredentialStatus(owner, task); locked || !saved {
+		t.Fatal("owner could not recover its authorization")
+	}
+	if got := runDueSchedule(t, s); got.State != StateDone {
+		t.Fatalf("owner scheduled backup = %+v", got)
+	}
+}
+
 func runDueSchedule(t *testing.T, s *Scheduler) Snapshot {
 	t.Helper()
-	before := len(Snapshots())
+	before := len(s.remote.Workspace().Snapshots())
 	if err := s.tick(); err != nil {
 		t.Fatal(err)
 	}
-	snaps := Snapshots()
+	snaps := s.remote.Workspace().Snapshots()
 	if len(snaps) != before+1 {
 		t.Fatalf("scheduled jobs = %d, want one", len(snaps)-before)
 	}
@@ -166,11 +216,11 @@ func runDueSchedule(t *testing.T, s *Scheduler) Snapshot {
 
 func assertScheduleBlocked(t *testing.T, s *Scheduler, task tasks.Task) {
 	t.Helper()
-	before := len(Snapshots())
+	before := len(s.remote.Workspace().Snapshots())
 	if err := s.tick(); err != nil {
 		t.Fatal(err)
 	}
-	if !s.Locked(task) || len(Snapshots()) != before {
+	if !s.Locked(task) || len(s.remote.Workspace().Snapshots()) != before {
 		t.Fatal("locked schedule started a job")
 	}
 }
