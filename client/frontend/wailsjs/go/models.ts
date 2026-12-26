@@ -597,6 +597,8 @@ export namespace manager {
 	export class Settings {
 	    default_algorithm: string;
 	    restore_conflict: number;
+	    start_with_windows: boolean;
+	    minimize_to_tray: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -606,6 +608,8 @@ export namespace manager {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.default_algorithm = source["default_algorithm"];
 	        this.restore_conflict = source["restore_conflict"];
+	        this.start_with_windows = source["start_with_windows"];
+	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
 

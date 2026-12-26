@@ -18,6 +18,8 @@ import (
 type Settings struct {
 	DefaultAlgorithm string `json:"default_algorithm"`
 	RestoreConflict  int    `json:"restore_conflict"`
+	StartWithWindows bool   `json:"start_with_windows"`
+	MinimizeToTray   bool   `json:"minimize_to_tray"`
 }
 
 var settingsMu sync.Mutex
@@ -97,6 +99,7 @@ func SaveSettings(got Settings) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	_ = applyStartupSetting(got.StartWithWindows)
 	return nil
 }
 

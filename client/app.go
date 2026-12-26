@@ -21,13 +21,14 @@ import (
 
 // App 是绑定层：方法只转调 manager，进度经订阅转成前端事件，业务都在 manager 里
 type App struct {
-	ctx          context.Context
-	unsubJob     func()
-	remote       manager.RemoteSession
-	scheduler    *manager.Scheduler
-	stopSchedule func()
-	remoteOrigin string
-	remoteCert   string
+	ctx               context.Context
+	unsubJob          func()
+	remote            manager.RemoteSession
+	scheduler         *manager.Scheduler
+	stopSchedule      func()
+	remoteOrigin      string
+	remoteCert        string
+	trayExitRequested bool
 }
 
 // NewApp creates a new App application struct
@@ -51,12 +52,14 @@ func (a *App) startup(ctx context.Context) {
 		}
 		runtime.EventsEmit(a.ctx, name, s, w.Target())
 	})
+	a.startTray()
 	a.startScheduler()
 }
 
 // shutdown 退订作业事件，窗口关掉后不再往死掉的上下文发事件
 func (a *App) shutdown(_ context.Context) {
 	a.stopScheduler()
+	stopTray()
 	a.unsubJob()
 }
 
