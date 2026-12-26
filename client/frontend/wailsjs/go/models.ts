@@ -386,6 +386,8 @@ export namespace main {
 	    message?: string;
 	    tasks: tasks.Task[];
 	    locked_schedules: string[];
+	    saved_schedules: string[];
+	    can_save_schedule_credential: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new TasksReply(source);
@@ -397,6 +399,8 @@ export namespace main {
 	        this.message = source["message"];
 	        this.tasks = this.convertValues(source["tasks"], tasks.Task);
 	        this.locked_schedules = source["locked_schedules"];
+	        this.saved_schedules = source["saved_schedules"];
+	        this.can_save_schedule_credential = source["can_save_schedule_credential"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -487,6 +491,7 @@ export namespace manager {
 	    uploaded_manifests?: number;
 	    expired_versions?: number;
 	    retention_warning?: string;
+	    credential_warning?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
@@ -508,6 +513,7 @@ export namespace manager {
 	        this.uploaded_manifests = source["uploaded_manifests"];
 	        this.expired_versions = source["expired_versions"];
 	        this.retention_warning = source["retention_warning"];
+	        this.credential_warning = source["credential_warning"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

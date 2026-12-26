@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import * as api from '../api'
 import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
-import { loadTasks, tasks, tasksError, taskQuery } from '../store/tasks'
+import { canSaveScheduleCredential, loadTasks, savedSchedules, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -17,6 +17,13 @@ import TaskActionsDialog from '../components/TaskActionsDialog.vue'
 import DeleteTaskDialog from '../components/DeleteTaskDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
+let credentialRefresh: number | undefined
+onMounted(() => {
+  credentialRefresh = window.setInterval(() => {
+    if (savedSchedules.value.length) loadTasks().catch(() => {})
+  }, 5000)
+})
+onUnmounted(() => window.clearInterval(credentialRefresh))
 
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
@@ -63,9 +70,10 @@ async function askBackup(t: Task) {
     openModal(PasswordDialog, {
       verb: '备份',
       task: t,
-      onOk: (pw: string) => {
+      canSaveCredential: canSaveScheduleCredential.value,
+      onOk: (pw: string, saveCredential: boolean) => {
         closeModal()
-        startBackup(t, pw)
+        startBackup(t, pw, saveCredential)
       },
     })
   } else {
@@ -73,10 +81,10 @@ async function askBackup(t: Task) {
   }
 }
 
-async function startBackup(t: Task, password: string) {
+async function startBackup(t: Task, password: string, saveCredential = false) {
   const owner = activeTarget.value
   try {
-    await api.startBackup(t.name, password)
+    await api.startBackup(t, password, saveCredential)
   } catch (e) {
     if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
@@ -149,6 +157,19 @@ function askMore(t: Task) {
     TaskActionsDialog,
     {
       task: t,
+      savedCredential: savedSchedules.value.includes(t.id),
+      onRevoke: async () => {
+        const owner = activeTarget.value
+        try {
+          await api.revokeScheduleCredential(t.id)
+          if (owner !== activeTarget.value) return
+          closeModal()
+          retryTasks()
+        } catch (e) {
+          if (owner !== activeTarget.value) return
+          notify('fail', '撤销授权失败', e instanceof Error ? e.message : String(e))
+        }
+      },
       onRestore: () => {
         closeModal()
         openRestoreTask(t.id)

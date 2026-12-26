@@ -29,7 +29,7 @@ type backupRun struct {
 	workspace Workspace
 	scheduled bool
 	claim     func() error
-	onResult  func(tasks.Task, error)
+	onResult  func(tasks.Task, error, *Result)
 }
 
 func (s *RemoteSession) startBackupByName(name, password string, run backupRun) (string, error) {

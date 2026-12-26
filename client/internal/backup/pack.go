@@ -15,9 +15,10 @@ import (
 
 // PackOptions 是打包的可选参数。Password 不为空时，压缩之后再加密
 type PackOptions struct {
-	Algorithm Algorithm
-	Password  string
-	Progress  func(Progress)
+	RequireExistingRepository bool
+	Algorithm                 Algorithm
+	Password                  string
+	Progress                  func(Progress)
 }
 
 // packFiles 是打包时三个阶段的产物各写到哪：不压缩的归档、压缩后的归档、密文。

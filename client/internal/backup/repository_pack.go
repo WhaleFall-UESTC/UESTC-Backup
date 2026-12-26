@@ -67,7 +67,7 @@ func PackRepository(ctx context.Context, store repository.EncryptedStore, src st
 		return excluded, skips, err
 	}
 	defer release()
-	codec, err := store.Unlock(ctx, opts.Password, true)
+	codec, err := store.Unlock(ctx, opts.Password, !opts.RequireExistingRepository)
 	if err != nil {
 		return excluded, skips, err
 	}

@@ -202,11 +202,17 @@ func (a *App) SaveTask(name string, task tasks.Task) Reply {
 	if err != nil {
 		return reply(err)
 	}
+	if a.scheduler != nil {
+		return reply(a.scheduler.SaveTask(w, name, task))
+	}
 	return reply(w.SaveTask(name, task))
 }
 
 // DeleteTask 删掉一条任务；removeArchive 为真时同时删除归档
 func (a *App) DeleteTask(name string, removeArchive bool) Reply {
+	if a.scheduler != nil {
+		return reply(a.scheduler.DeleteTask(name, removeArchive))
+	}
 	return reply(a.remote.Workspace().DeleteTask(name, removeArchive))
 }
 

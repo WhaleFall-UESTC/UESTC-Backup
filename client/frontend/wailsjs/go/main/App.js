@@ -106,6 +106,10 @@ export function RegisterRemote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RegisterRemote'](arg1, arg2, arg3, arg4);
 }
 
+export function RevokeScheduleCredential(arg1) {
+  return window['go']['main']['App']['RevokeScheduleCredential'](arg1);
+}
+
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
@@ -120,6 +124,10 @@ export function SplitArchivePath(arg1) {
 
 export function StartBackup(arg1, arg2) {
   return window['go']['main']['App']['StartBackup'](arg1, arg2);
+}
+
+export function StartBackupWithScheduleCredential(arg1, arg2) {
+  return window['go']['main']['App']['StartBackupWithScheduleCredential'](arg1, arg2);
 }
 
 export function StartRepositoryRestore(arg1, arg2, arg3) {
