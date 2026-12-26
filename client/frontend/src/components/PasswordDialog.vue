@@ -3,13 +3,15 @@ import { computed, onMounted, ref } from 'vue'
 import type { Task } from '../api'
 import { targetKind } from '../task-target'
 
-const props = defineProps<{ task: Task; verb: string; error?: string }>()
-const emit = defineEmits<{ ok: [string]; close: [] }>()
+const props = defineProps<{ task: Task; verb: string; error?: string; canSaveCredential?: boolean }>()
+const emit = defineEmits<{ ok: [string, boolean]; close: [] }>()
 
 const pw = ref('')
+const saveCredential = ref(false)
 const error = ref(props.error ?? '')
 const input = ref<HTMLInputElement>()
 const repository = computed(() => targetKind(props.task) !== 'archive')
+const scheduled = computed(() => repository.value && !!props.task.schedule && props.verb === '备份')
 const description = computed(() =>
   repository.value ? `请输入「${props.task.name}」的仓库口令。` : props.verb === '校验'
     ? `「${props.task.name}」的归档是加密的，校验时需要口令。`
@@ -26,7 +28,7 @@ function submit() {
     error.value = '请输入口令'
     return
   }
-  emit('ok', pw.value)
+  emit('ok', pw.value, scheduled.value && !!props.canSaveCredential && saveCredential.value)
 }
 
 onMounted(() => input.value?.focus())
@@ -50,7 +52,11 @@ onMounted(() => input.value?.focus())
         @input="error = ''"
       />
       <span class="hint">{{ hint }}</span>
-      <span v-if="repository && task.schedule && verb === '备份'" class="hint">备份成功后，本次运行期间可用此口令定时备份。退出应用后需要重新解锁。</span>
+      <span v-if="scheduled" class="hint">备份成功后，本次运行期间可用此口令定时备份。</span>
+      <label v-if="scheduled && canSaveCredential">
+        <input v-model="saveCredential" type="checkbox" />
+        保存到 Windows 凭据管理器，供重启后定时备份使用
+      </label>
       <span v-if="error" class="field-error">{{ error }}</span>
     </div>
     <div class="modal-actions">

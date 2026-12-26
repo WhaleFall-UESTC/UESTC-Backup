@@ -2,8 +2,8 @@
 import type { Task } from '../api'
 import { targetKind } from '../task-target'
 
-defineProps<{ task: Task }>()
-defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
+defineProps<{ task: Task; savedCredential?: boolean }>()
+defineEmits<{ restore: []; delete: []; verify: []; history: []; revoke: []; close: [] }>()
 </script>
 
 <template>
@@ -44,6 +44,10 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
           <button type="button" class="action" @click="$emit('history')">
             <svg class="ico"><use href="#i-clock" /></svg>
             <span class="action-text"><strong>运行记录</strong><span>这个任务历次运行的结果。</span></span>
+          </button>
+          <button v-if="savedCredential" type="button" class="action" @click="$emit('revoke')">
+            <svg class="ico"><use href="#i-lock" /></svg>
+            <span class="action-text"><strong>撤销定时备份授权</strong><span>移除已保存的口令，下次定时备份前需要解锁。</span></span>
           </button>
         </div>
       </div>

@@ -62,7 +62,7 @@ func TestSavedScheduleCredential(t *testing.T) {
 	run(true)
 	checkScheduleFiles(t)
 	s = restart(0)
-	if locked, saved := s.CredentialStatus(task); locked || !saved {
+	if locked, saved := s.CredentialStatus(Workspace{}, task); locked || !saved {
 		t.Fatal("saved credential was unavailable after restart")
 	}
 	if got := runDueSchedule(t, s); got.State != StateDone {
@@ -85,7 +85,7 @@ func TestSavedScheduleCredential(t *testing.T) {
 
 	s = restart(1)
 	t.Run("missing or invalid", func(t *testing.T) {
-		key := credentialKey(task)
+		key := credentialKey(Workspace{}, task)
 		delete(credentials, key)
 		assertScheduleBlocked(t, s, task)
 		store, err := repository.OpenLocal(task.Destination)
@@ -131,20 +131,20 @@ func TestScheduleCredentialDiscard(t *testing.T) {
 		t.Fatal(err)
 	}
 	task = list[0]
-	key := credentialKey(task)
+	key := credentialKey(Workspace{}, task)
 	credentials := testScheduleCredentials{key: "fixture password"}
 	s := NewScheduler(&RemoteSession{})
 	s.credentials = credentials
 	task.Name = "renamed"
-	if err := s.SaveTask("saved", task); err != nil || credentials[key] == "" {
+	if err := s.SaveTask(Workspace{}, "saved", task); err != nil || credentials[key] == "" {
 		t.Fatalf("rename lost authorization: %v", err)
 	}
 	other := task
 	other.Destination = t.TempDir()
-	if err := s.SaveTask(task.Name, other); err != nil || credentials[key] != "" {
+	if err := s.SaveTask(Workspace{}, task.Name, other); err != nil || credentials[key] != "" {
 		t.Fatalf("changing repository kept the old authorization: %v", err)
 	}
-	key = credentialKey(other)
+	key = credentialKey(Workspace{}, other)
 	credentials[key] = "fixture password"
 	if err := s.DeleteTask(other.Name, false); err != nil || credentials[key] != "" {
 		t.Fatalf("deleting task kept its authorization: %v", err)

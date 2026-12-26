@@ -150,7 +150,7 @@ func (s *Scheduler) SaveTask(w Workspace, name string, t tasks.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.workspace != w {
-		return errs.ErrRemoteLoginRequired
+		return errs.New(errs.RemoteLoginRequired)
 	}
 	return w.saveTask(name, t, func(old tasks.Task) error { return s.discardCredentialLocked(w, old) })
 }

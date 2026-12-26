@@ -7,12 +7,15 @@ export const tasks = ref<Task[]>([])
 export const taskQuery = ref('')
 export const tasksError = ref('')
 const lockedSchedules = ref<string[]>([])
+export const savedSchedules = ref<string[]>([])
+export const canSaveScheduleCredential = ref(false)
 let latestRequest = 0
 
 export function scheduleStatus(task: Task): string {
   if (!task.schedule) return ''
   const next = fmtTime(task.schedule.next_run)
-  return lockedSchedules.value.includes(task.id) ? `${next} · 待解锁` : next
+  if (lockedSchedules.value.includes(task.id)) return `${next} · 待解锁`
+  return savedSchedules.value.includes(task.id) ? `${next} · 已授权` : next
 }
 
 export async function loadTasks() {
@@ -23,6 +26,8 @@ export async function loadTasks() {
     if (request !== latestRequest) return
     tasks.value = result.tasks
     lockedSchedules.value = result.locked_schedules
+    savedSchedules.value = result.saved_schedules
+    canSaveScheduleCredential.value = result.can_save_schedule_credential
   } catch (e) {
     if (request !== latestRequest) return
     tasksError.value = e instanceof Error ? e.message : String(e)

@@ -27,6 +27,7 @@ function apply(s: Snapshot, owner = '') {
   }
   recordFinished(s)
   announce(s)
+  if (s.result?.credential_warning) notify('warn', '定时备份口令未保存', s.result.credential_warning)
   loadHistory().catch((e) => notify('warn', '运行记录读不出来', e instanceof Error ? e.message : String(e)))
 }
 

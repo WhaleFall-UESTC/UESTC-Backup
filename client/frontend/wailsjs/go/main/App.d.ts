@@ -58,6 +58,8 @@ export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<
 
 export function RegisterRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.Reply>;
 
+export function RevokeScheduleCredential(arg1:string):Promise<main.Reply>;
+
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 
 export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
@@ -65,6 +67,8 @@ export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
 export function SplitArchivePath(arg1:string):Promise<main.ArchivePathReply>;
 
 export function StartBackup(arg1:string,arg2:string):Promise<main.JobReply>;
+
+export function StartBackupWithScheduleCredential(arg1:string,arg2:string):Promise<main.JobReply>;
 
 export function StartRepositoryRestore(arg1:string,arg2:string,arg3:manager.RepositoryRestoreOptions):Promise<main.JobReply>;
 

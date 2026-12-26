@@ -177,10 +177,17 @@ export async function browseArchive(path: string, password: string): Promise<Arc
   return r.records ?? []
 }
 
-export async function startBackup(name: string, password: string): Promise<string> {
-  const r = await app.StartBackup(name, password)
+export async function startBackup(task: Task, password: string, saveCredential: boolean): Promise<string> {
+  const r = saveCredential
+    ? await app.StartBackupWithScheduleCredential(task.id, password)
+    : await app.StartBackup(task.name, password)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.job_id ?? ''
+}
+
+export async function revokeScheduleCredential(id: string): Promise<void> {
+  const r = await app.RevokeScheduleCredential(id)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
 export async function browseRepository(path: string, version: string, password: string): Promise<ArchiveRecord[]> {
