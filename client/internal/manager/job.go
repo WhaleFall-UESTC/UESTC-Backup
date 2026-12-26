@@ -53,6 +53,7 @@ type Result struct {
 	UploadedManifests int    `json:"uploaded_manifests,omitempty"`
 	ExpiredVersions   int    `json:"expired_versions,omitempty"`
 	RetentionWarning  string `json:"retention_warning,omitempty"`
+	CredentialWarning string `json:"credential_warning,omitempty"`
 }
 
 // Snapshot 是作业在某一刻的完整状态，事件和查询发的都是它

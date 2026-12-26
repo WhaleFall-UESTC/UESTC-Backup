@@ -69,10 +69,27 @@ func SaveTask(name string, t tasks.Task) error {
 
 // SaveTask 按当前账号下的原任务名更新
 func (w Workspace) SaveTask(name string, t tasks.Task) error {
+	return w.saveTask(name, t, nil)
+}
+
+func (w Workspace) saveTask(name string, t tasks.Task, discard func(tasks.Task) error) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
 	return w.rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
-		return tasks.Update(list, name, t)
+		previous := tasks.Find(list, name)
+		if previous < 0 || discard == nil {
+			return tasks.Update(list, name, t)
+		}
+		old := list[previous]
+		updated, err := tasks.Update(list, name, t)
+		if err != nil {
+			return nil, err
+		}
+		current := updated[previous]
+		if old.Schedule != nil && (current.Schedule == nil || targetForSchedule(current) != targetForSchedule(old)) {
+			return updated, discard(old)
+		}
+		return updated, nil
 	})
 }
 
@@ -83,6 +100,10 @@ func DeleteTask(name string, removeArchive bool) error {
 
 // DeleteTask 只按当前账号的任务配置查找待删除的归档
 func (w Workspace) DeleteTask(name string, removeArchive bool) error {
+	return w.deleteTask(name, removeArchive, nil)
+}
+
+func (w Workspace) deleteTask(name string, removeArchive bool, discard func(tasks.Task) error) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
 	path, err := w.TasksPath()
@@ -99,6 +120,11 @@ func (w Workspace) DeleteTask(name string, removeArchive bool) error {
 	}
 	if removeArchive && list[i].TargetKind != tasks.TargetArchive {
 		return errs.Newf(errs.InvalidArgument, "只能随单文件任务删除归档")
+	}
+	if discard != nil && list[i].Schedule != nil {
+		if err := discard(list[i]); err != nil {
+			return err
+		}
 	}
 	archive := list[i].Destination
 	list = append(list[:i], list[i+1:]...)
