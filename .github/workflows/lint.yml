@@ -45,16 +45,23 @@ jobs:
             exit 1
           fi
 
+      - name: Install Linux client dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+
       - name: Run go vet
         working-directory: client
         env:
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
+          GOFLAGS: -tags=webkit2_41
         run: go vet ./...
 
       - name: Run go test
         working-directory: client
         env:
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
+          GOFLAGS: -tags=webkit2_41
         run: go test ./... -count=1
 
       - name: Check server and run repository integration tests
@@ -68,7 +75,8 @@ jobs:
         continue-on-error: true
         uses: golangci/golangci-lint-action@v9
         env:
-          CGO_ENABLED: "0"
+          CGO_ENABLED: "1"
+          GOFLAGS: -tags=webkit2_41
         with:
           version: latest
           working-directory: client
