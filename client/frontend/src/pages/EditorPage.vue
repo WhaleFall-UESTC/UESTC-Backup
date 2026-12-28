@@ -30,71 +30,9 @@ const name = ref('')
 const algo = ref<'none' | 'lz77' | 'huffman'>('lz77')
 const encrypted = ref(false)
 const source = ref('')
-const includeDirs = ref('')
-const excludeDirs = ref('')
-const includeFiles = ref('')
-const excludeFiles = ref('')
-const includePaths = ref('')
-const excludePaths = ref('')
-const minBytes = ref('')
-const maxBytes = ref('')
-const modifiedFrom = ref('')
-const modifiedTo = ref('')
-const sizeValue = (text: string) => text.trim() === '' ? undefined : Number(text)
-const sizeError = computed(() => {
-  for (const text of [minBytes.value, maxBytes.value]) {
-    if (text.trim() && (!/^\d+$/.test(text.trim()) || !Number.isSafeInteger(Number(text)))) {
-      return '文件大小须为非负整数字节数'
-    }
-  }
-  const min = sizeValue(minBytes.value)
-  const max = sizeValue(maxBytes.value)
-  return min !== undefined && max !== undefined && min > max ? '大小下限不能大于上限' : ''
-})
-const rules = (text: string) => text.split('\n').map((s) => s.trim()).filter(Boolean)
-const filter = computed(() => ({
-  include_dirs: rules(includeDirs.value),
-  exclude_dirs: rules(excludeDirs.value),
-  include_files: rules(includeFiles.value),
-  exclude_files: rules(excludeFiles.value),
-  include_paths: rules(includePaths.value),
-  exclude_paths: rules(excludePaths.value),
-  min_bytes: sizeValue(minBytes.value),
-  max_bytes: sizeValue(maxBytes.value),
-  modified_from: modifiedFrom.value.trim(),
-  modified_to: modifiedTo.value.trim(),
-}))
-const supportsFilter = computed(() => kind.value !== 'remote_repository')
-const hasFilter = computed(() => Object.values(filter.value).some((value) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== ''))
-const preview = ref<Awaited<ReturnType<typeof api.previewBackup>> | null>(null)
-const previewError = ref('')
-const previewing = ref(false)
-let previewRequest = 0
 const destDir = ref('')
 const destFile = ref('')
 const kind = ref<TargetKind>('archive')
-watch([source, filter, kind], () => {
-  previewRequest++
-  preview.value = null
-  previewError.value = ''
-  previewing.value = false
-}, { flush: 'sync' })
-
-async function refreshPreview() {
-  if (sizeError.value) return
-  const request = ++previewRequest
-  preview.value = null
-  previewError.value = ''
-  previewing.value = true
-  try {
-    const result = await api.previewBackup(source.value.trim(), filter.value)
-    if (request === previewRequest) preview.value = result
-  } catch (e) {
-    if (request === previewRequest) previewError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    if (request === previewRequest) previewing.value = false
-  }
-}
 const interval = ref('')
 const localDir = ref('')
 const remoteTarget = ref('')
@@ -200,11 +138,11 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
-    if (sizeError.value) return false
-    if (!supportsFilter.value && hasFilter.value) return setError('source', '远程仓库暂不支持筛选，请清空规则或更改目标类型')
     if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
   if (key === 'target') {
+    if (kind.value === 'remote_repository' && editing.value?.filter)
+      return setError('destDir', '此任务已有筛选规则，请选择本地目标')
     if (checkingPath.value || pathError.value) return false
     if (!dst.trim()) return setError('destDir', kind.value === 'remote_repository' ? '请登录并选择远端仓库' : '请选择保存位置')
     if (cross && inSource) return setError('destDir', '备份目标在源目录里面，换一个位置')
@@ -245,7 +183,7 @@ async function save() {
     encrypted: encrypted.value,
     retention: retention.value,
     schedule: kind.value !== 'archive' && interval.value ? { interval: interval.value } : undefined,
-    filter: hasFilter.value ? filter.value : undefined,
+    filter: editing.value?.filter,
   })
   try {
     if (editing.value) await api.saveTask(editing.value.name, t)
@@ -322,16 +260,6 @@ onMounted(async () => {
   algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
   encrypted.value = t.encrypted
   source.value = t.source
-  includeDirs.value = t.filter?.include_dirs?.join('\n') ?? ''
-  excludeDirs.value = t.filter?.exclude_dirs?.join('\n') ?? ''
-  includeFiles.value = t.filter?.include_files?.join('\n') ?? ''
-  excludeFiles.value = t.filter?.exclude_files?.join('\n') ?? ''
-  includePaths.value = t.filter?.include_paths?.join('\n') ?? ''
-  excludePaths.value = t.filter?.exclude_paths?.join('\n') ?? ''
-  minBytes.value = t.filter?.min_bytes == null ? '' : String(t.filter.min_bytes)
-  maxBytes.value = t.filter?.max_bytes == null ? '' : String(t.filter.max_bytes)
-  modifiedFrom.value = t.filter?.modified_from ?? ''
-  modifiedTo.value = t.filter?.modified_to ?? ''
   kind.value = targetKind(t)
   interval.value = t.schedule?.interval ?? ''
   mode.value = t.retention?.mode || 'all'
@@ -435,69 +363,23 @@ onMounted(async () => {
         </div>
       </section>
 
-      <section v-show="tab.key === 'source'" class="editor-body wide">
+      <section v-show="tab.key === 'source'" class="editor-body">
         <h2 class="page-title">源数据</h2>
-        <div class="editor-cols">
-          <div class="card panel">
-            <div class="panel-title">文件夹路径</div>
-            <p class="panel-desc">没有筛选规则时备份整个目录。</p>
-            <div class="field">
-              <div class="input-group">
-                <input
-                  v-model="source"
-                  class="input"
-                  :class="{ invalid: !!errors.source }"
-                  placeholder="选择源目录或输入路径"
-                  @input="checkPath('source')"
-                />
-                <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
-              </div>
-              <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
+        <div class="card panel">
+          <div class="panel-title">文件夹路径</div>
+          <p v-if="editing?.filter" class="hint">此任务会继续使用已有的筛选规则。</p>
+          <div class="field">
+            <div class="input-group">
+              <input
+                v-model="source"
+                class="input"
+                :class="{ invalid: !!errors.source }"
+                placeholder="选择源目录或输入路径"
+                @input="checkPath('source')"
+              />
+              <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
             </div>
-          </div>
-          <div class="card panel">
-            <div class="panel-title">筛选规则</div>
-            <template v-if="supportsFilter || hasFilter">
-              <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。路径以 / 分隔并相对于源目录，匹配目录时包含或排除其子树。目录规则匹配目录名或相对路径；文件名规则只匹配名称。同类包含规则满足任意一条即可，不同条件同时满足，排除优先。</p>
-              <div class="filter-controls">
-                <label>包含目录<textarea v-model="includeDirs" class="input" rows="2" placeholder="资料*" /></label>
-                <label>排除目录<textarea v-model="excludeDirs" class="input" rows="2" placeholder="node_modules" /></label>
-                <label>包含文件名<textarea v-model="includeFiles" class="input" rows="2" placeholder="*.txt" /></label>
-                <label>排除文件名<textarea v-model="excludeFiles" class="input" rows="2" placeholder="*.tmp" /></label>
-                <label>包含路径<textarea v-model="includePaths" class="input" rows="2" placeholder="资料/项目" /></label>
-                <label>排除路径<textarea v-model="excludePaths" class="input" rows="2" placeholder="资料/项目/草稿.txt" /></label>
-                <label>最小大小（字节）<input v-model="minBytes" class="input" inputmode="numeric" placeholder="不限" /></label>
-                <label>最大大小（字节）<input v-model="maxBytes" class="input" inputmode="numeric" placeholder="不限" /></label>
-                <label>修改时间起点<input v-model="modifiedFrom" class="input" placeholder="不限" /></label>
-                <label>修改时间终点<input v-model="modifiedTo" class="input" placeholder="不限" /></label>
-              </div>
-              <p class="hint">大小和修改时间包含等于边界的文件，目录不受这两项限制。时间格式如 2026-12-25T09:00:00+08:00（须带时区），留空表示不限。</p>
-              <p v-if="sizeError" class="field-error" role="alert">{{ sizeError }}</p>
-              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || !!sizeError || !supportsFilter" @click="refreshPreview">
-                {{ previewing ? '正在扫描…' : '预览备份' }}
-              </button>
-              <p v-if="previewError" class="field-error" role="alert">{{ previewError }}</p>
-              <div v-if="preview" aria-live="polite">
-                <p>入选 {{ preview.files }} 个文件，原始大小 {{ preview.bytes }} 字节</p>
-                <p class="hint">排除 {{ preview.excluded?.length ?? 0 }} 项，读取失败 {{ preview.skips?.length ?? 0 }} 项</p>
-                <ul class="preview-paths">
-                  <li v-for="path in preview.paths" :key="path">{{ path }}</li>
-                </ul>
-                <details v-if="preview.excluded?.length">
-                  <summary>主动排除的路径</summary>
-                  <ul class="preview-paths">
-                    <li v-for="path in preview.excluded" :key="path">{{ path }}</li>
-                  </ul>
-                </details>
-                <details v-if="preview.skips?.length">
-                  <summary>读取失败及原因</summary>
-                  <ul class="preview-paths">
-                    <li v-for="skip in preview.skips" :key="skip.path">{{ skip.path }} · {{ skip.reason }}</li>
-                  </ul>
-                </details>
-              </div>
-            </template>
-            <p v-if="!supportsFilter" class="hint">远程仓库暂不支持筛选。</p>
+            <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
           </div>
         </div>
       </section>
@@ -607,22 +489,5 @@ onMounted(async () => {
 }
 .schedule-row > .field {
   margin-top: 0;
-}
-.filter-controls {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
-}
-.filter-controls textarea {
-  height: auto;
-  padding: 8px;
-  resize: vertical;
-}
-.preview-paths {
-  max-height: 180px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  margin-top: 8px;
 }
 </style>
