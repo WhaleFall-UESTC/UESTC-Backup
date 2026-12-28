@@ -18,7 +18,7 @@ func TestLocalTaskSaveAndDelete(t *testing.T) {
 	useTempConfig(t)
 	task := sampleTask(t, "local")
 	task.TargetKind = tasks.TargetLocal
-	task.Destination = t.TempDir()
+	task.Destination = filepath.Join(t.TempDir(), "missing", "repository")
 	if err := AddTask(task); err != nil {
 		t.Fatal(err)
 	}
@@ -47,6 +47,27 @@ func TestLocalTaskSaveAndDelete(t *testing.T) {
 	}
 	if local.Path() != task.Destination {
 		t.Fatalf("Path() = %q, want %q", local.Path(), task.Destination)
+	}
+}
+
+func TestLocalTaskRejectsInvalidDestination(t *testing.T) {
+	useTempConfig(t)
+	task := sampleTask(t, "local")
+	task.TargetKind = tasks.TargetLocal
+
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(task.Source, "missing", "repository")
+	for _, destination := range []string{inside, file, filepath.Join(file, "repository")} {
+		task.Destination = destination
+		if err := AddTask(task); !errors.Is(err, errs.ErrInvalidArgument) {
+			t.Fatalf("AddTask(%q) = %v, want invalid argument", destination, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(inside)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Stat(%q) = %v, want not exist", filepath.Dir(inside), err)
 	}
 }
 

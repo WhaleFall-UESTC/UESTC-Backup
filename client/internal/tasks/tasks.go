@@ -254,30 +254,41 @@ func normalizeTarget(kind TargetKind) (TargetKind, error) {
 }
 
 func validateLocalDestination(source, destination string) error {
-	info, err := os.Stat(destination)
+	src, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return errs.Wrap(err, errs.InvalidArgument).At(source)
+	}
+	src, err = filepath.Abs(src)
+	if err != nil {
+		return err
+	}
+	parent, err := filepath.Abs(destination)
+	if err != nil {
+		return err
+	}
+	for {
+		_, err := os.Lstat(parent)
+		if err == nil {
+			break
+		}
+		next := filepath.Dir(parent)
+		if !os.IsNotExist(err) || next == parent {
+			return errs.Wrap(err, errs.InvalidArgument).At(destination)
+		}
+		parent = next
+	}
+	info, err := os.Stat(parent)
 	if err != nil {
 		return errs.Wrap(err, errs.InvalidArgument).At(destination)
 	}
 	if !info.IsDir() {
 		return errs.Newf(errs.InvalidArgument, "repository target is not a directory").At(destination)
 	}
-	src, err := filepath.EvalSymlinks(source)
-	if err != nil {
-		return errs.Wrap(err, errs.InvalidArgument).At(source)
-	}
-	dst, err := filepath.EvalSymlinks(destination)
+	resolved, err := filepath.EvalSymlinks(parent)
 	if err != nil {
 		return errs.Wrap(err, errs.InvalidArgument).At(destination)
 	}
-	src, err = filepath.Abs(src)
-	if err != nil {
-		return err
-	}
-	dst, err = filepath.Abs(dst)
-	if err != nil {
-		return err
-	}
-	if rel, err := filepath.Rel(src, dst); err == nil && filepath.IsLocal(rel) {
+	if rel, err := filepath.Rel(src, resolved); err == nil && filepath.IsLocal(rel) {
 		return errs.Newf(errs.InvalidArgument, "repository is inside the source directory").At(destination)
 	}
 	return nil
