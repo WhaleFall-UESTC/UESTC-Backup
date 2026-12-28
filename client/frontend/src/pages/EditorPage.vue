@@ -115,7 +115,7 @@ const targetDir = computed({
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
 const changingAuthorization = ref(false)
-const authorizeOnSave = ref(false)
+const authorizeOnSave = ref(true)
 const savedSchedule = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
   if (task?.schedule && task.target_kind === kind.value && task.destination === dest.value) {
