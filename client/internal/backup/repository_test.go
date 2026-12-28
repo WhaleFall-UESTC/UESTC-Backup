@@ -78,12 +78,12 @@ func TestRepositoryRestoreFailure(t *testing.T) {
 	}
 	id := versions[0].ID
 	opts := RepositoryRestoreOptions{Password: "password"}
-	inside := filepath.Join(local.Path(), "target")
-	if err := os.Mkdir(inside, 0700); err != nil {
-		t.Fatal(err)
-	}
+	inside := filepath.Join(local.Path(), "missing", "restore")
 	if _, err := RestoreRepository(ctx, local, id, inside, opts); !errors.Is(err, errs.ErrInvalidArgument) {
-		t.Fatalf("RestoreRepository(inside repository) = %v", err)
+		t.Fatalf("RestoreRepository(inside repository) = %v, want invalid argument", err)
+	}
+	if _, err := os.Stat(filepath.Dir(inside)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("Stat(%q) = %v, want not exist", filepath.Dir(inside), err)
 	}
 	// 目标非空和归档还原一样报 TargetNotEmpty；落在仓库里面才是 InvalidArgument
 	if _, err := RestoreRepository(ctx, local, id, src, opts); !errors.Is(err, errs.ErrTargetNotEmpty) {

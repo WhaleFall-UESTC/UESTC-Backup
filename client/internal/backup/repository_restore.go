@@ -37,14 +37,14 @@ func RestoreRepository(ctx context.Context, store repository.EncryptedStore, id 
 	if err != nil {
 		return UnpackResult{}, err
 	}
+	if err := prepareTarget(target, opts.Conflict); err != nil {
+		return UnpackResult{}, err
+	}
 	root, err := os.OpenRoot(target)
 	if err != nil {
 		return UnpackResult{}, err
 	}
 	defer func() { _ = root.Close() }()
-	if err := prepareTarget(target, opts.Conflict); err != nil {
-		return UnpackResult{}, err
-	}
 
 	source, err := openRepositorySource(ctx, store, id, opts.Password)
 	if err != nil {
@@ -82,11 +82,7 @@ func repositoryRestoreTarget(store repository.Store, dst string) (string, string
 	if strings.TrimSpace(dst) == "" {
 		return "", "", errs.ErrInvalidArgument
 	}
-	target, err := filepath.EvalSymlinks(dst)
-	if err != nil {
-		return "", "", err
-	}
-	target, err = filepath.Abs(target)
+	target, err := ResolveOutputDirectory(dst)
 	if err != nil {
 		return "", "", err
 	}

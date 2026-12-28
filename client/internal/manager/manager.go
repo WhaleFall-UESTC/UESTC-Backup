@@ -160,6 +160,9 @@ func (w Workspace) rewriteTasks(t tasks.Task, alter func([]tasks.Task) ([]tasks.
 	}
 	task := list[tasks.Find(list, t.Name)]
 	if task.TargetKind == tasks.TargetLocal {
+		if err := os.MkdirAll(task.Destination, 0o700); err != nil {
+			return errs.Wrapf(err, errs.InvalidArgument, "无法创建本地仓库目录").At(task.Destination)
+		}
 		if _, err := repository.InitLocal(task.Destination); err != nil {
 			return errs.Wrapf(err, errs.InvalidArgument, "无法初始化本地仓库").At(task.Destination)
 		}

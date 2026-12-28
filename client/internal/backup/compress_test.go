@@ -197,10 +197,12 @@ func TestPackCleansUpWhenArchivePathIsUnusable(t *testing.T) {
 		}
 	})
 
-	t.Run("归档目录不存在", func(t *testing.T) {
-		dst := filepath.Join(t.TempDir(), "missing", "x.dbkp")
+	t.Run("归档目录被文件占用", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "file")
+		writeFile(t, dir, "keep")
+		dst := filepath.Join(dir, "x.dbkp")
 		if _, err := Pack(context.Background(), dst, src, entries, PackOptions{Algorithm: AlgorithmLZ77}); err == nil {
-			t.Errorf("Pack() into a missing directory: error = nil, want one")
+			t.Errorf("Pack() under a file: error = nil, want one")
 		}
 	})
 }

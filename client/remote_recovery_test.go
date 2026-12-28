@@ -182,7 +182,7 @@ func restoreRecoveryVersions(t *testing.T, app *App, path, pass string, sample [
 		if tree.Code != 0 || len(tree.Records) != tc.files || !found {
 			t.Fatalf("browse version %d = %+v, want %d files including %s", i+1, tree, tc.files, tc.name)
 		}
-		opts := manager.RepositoryRestoreOptions{Dst: t.TempDir(), Password: pass, Only: tc.only}
+		opts := manager.RepositoryRestoreOptions{Dst: filepath.Join(t.TempDir(), "missing", "restore"), Password: pass, Only: tc.only}
 		s = runRemoteJob(t, app.StartRepositoryRestore(path, tc.id, opts))
 		if s.State != manager.StateDone || s.Result.Code != 0 || s.Result.Files != 1 {
 			t.Fatalf("restore version %d = %+v, want one file", i+1, s.Result)
