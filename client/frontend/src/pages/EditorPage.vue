@@ -541,7 +541,7 @@ onMounted(async () => {
         <div class="card panel">
           <div class="panel-title">自动运行</div>
           <p v-if="kind === 'archive'" class="hint">定时备份仅适用于增量仓库。</p>
-          <div v-else class="form-row">
+          <div v-else class="form-row schedule-row">
             <label for="ed-interval">备份周期</label>
             <div class="field">
               <select id="ed-interval" v-model="interval" class="select">
@@ -566,7 +566,7 @@ onMounted(async () => {
         <div class="card panel">
           <div class="panel-title">保留策略</div>
           <p v-if="kind === 'archive'" class="hint">每次备份都会覆盖同一份归档。</p>
-          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" :path="dest" :remote="kind === 'remote_repository'" />
+          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" class="retention-options" :path="dest" :remote="kind === 'remote_repository'" />
         </div>
       </section>
     </form>
@@ -584,6 +584,19 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.schedule-row,
+.retention-options {
+  margin-top: 12px;
+}
+.schedule-row > label {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding-top: 0;
+}
+.schedule-row > .field {
+  margin-top: 0;
+}
 .filter-controls {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
