@@ -264,7 +264,7 @@ function checkPath(key: 'source' | 'dir') {
 }
 
 // 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
-async function save() {
+async function save(stayOnPlan = false) {
   const owner = activeTarget.value
   if (checkingPath.value) return
   const bad = tabs.findIndex((t) => !validate(t.key, false))
@@ -303,6 +303,11 @@ async function save() {
   await loadTasks()
   if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
+  if (stayOnPlan) {
+    editing.value = taskByName(t.name) ?? null
+    editingName.value = t.name
+    return
+  }
   currentPage.value = 'home'
 }
 
@@ -394,7 +399,7 @@ onMounted(async () => {
     <header class="editor-header">
       <div class="editor-head">
         <p>{{ title }}</p>
-        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save">
+        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save()">
           <svg class="ico sm"><use href="#i-save" /></svg>保存更改
         </button>
       </div>
@@ -610,7 +615,11 @@ onMounted(async () => {
                       允许定时备份自动解锁
                     </button>
                   </div>
-                  <span v-else class="hint">保存计划后可授权自动解锁。</span>
+                  <div v-else>
+                    <button type="button" class="btn sm secondary" :disabled="checkingPath"
+                      @click="save(true)">保存计划</button>
+                    <span class="hint">保存后可授权自动解锁。</span>
+                  </div>
                 </template>
               </template>
             </div>
