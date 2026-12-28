@@ -5,7 +5,7 @@ import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
-import { canSaveScheduleCredential, loadTasks, savedSchedules, tasks, tasksError, taskQuery } from '../store/tasks'
+import { loadTasks, savedSchedules, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -70,10 +70,9 @@ async function askBackup(t: Task) {
     openModal(PasswordDialog, {
       verb: '备份',
       task: t,
-      canSaveCredential: canSaveScheduleCredential.value,
-      onOk: (pw: string, saveCredential: boolean) => {
+      onOk: (pw: string) => {
         closeModal()
-        startBackup(t, pw, saveCredential)
+        startBackup(t, pw)
       },
     })
   } else {
@@ -81,10 +80,10 @@ async function askBackup(t: Task) {
   }
 }
 
-async function startBackup(t: Task, password: string, saveCredential = false) {
+async function startBackup(t: Task, password: string) {
   const owner = activeTarget.value
   try {
-    await api.startBackup(t, password, saveCredential)
+    await api.startBackup(t, password, false)
   } catch (e) {
     if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
@@ -157,19 +156,6 @@ function askMore(t: Task) {
     TaskActionsDialog,
     {
       task: t,
-      savedCredential: savedSchedules.value.includes(t.id),
-      onRevoke: async () => {
-        const owner = activeTarget.value
-        try {
-          await api.revokeScheduleCredential(t.id)
-          if (owner !== activeTarget.value) return
-          closeModal()
-          retryTasks()
-        } catch (e) {
-          if (owner !== activeTarget.value) return
-          notify('fail', '撤销授权失败', e instanceof Error ? e.message : String(e))
-        }
-      },
       onRestore: () => {
         closeModal()
         openRestoreTask(t.id)

@@ -176,3 +176,17 @@ test('任务还原入口按目标类型区分归档和本地仓库图标', async
     tasks.value = []
   }
 })
+
+test('定时备份授权有独立的口令弹窗，普通备份不显示保存选项', async () => {
+  const PasswordDialog = (await server.ssrLoadModule('/src/components/PasswordDialog.vue')).default
+  const scheduled = { ...task, target_kind: 'local_repository', schedule: { interval: 'day' } }
+  const manual = await renderToString(createSSRApp(PasswordDialog, { task: scheduled, verb: '备份' }))
+  assert.match(manual, /开始备份/)
+  assert.doesNotMatch(manual, /凭据管理器|type="checkbox"/)
+  const authorization = await renderToString(createSSRApp(PasswordDialog, {
+    task: scheduled, verb: '备份', authorizeSchedule: true,
+  }))
+  assert.match(authorization, /允许定时备份自动解锁/)
+  assert.match(authorization, /Windows 凭据管理器/)
+  assert.match(authorization, /备份并授权/)
+})

@@ -2,13 +2,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
+import { canSaveScheduleCredential, loadTasks, savedSchedules, scheduleStatus, taskByName, tasks } from '../store/tasks'
+import { currentJob } from '../store/jobs'
+import { closeModal, openModal } from '../store/modal'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
 import { displayPath, retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
 import { tasks as taskModels } from '../../wailsjs/go/models'
+import PasswordDialog from '../components/PasswordDialog.vue'
 import RemoteTarget from '../components/RemoteTarget.vue'
 import RetentionOptions from '../components/RetentionOptions.vue'
 
@@ -111,6 +114,49 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
+const changingAuthorization = ref(false)
+const savedSchedule = computed(() => {
+  const task = tasks.value.find((task) => task.id === editing.value?.id)
+  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
+    return task
+  }
+  return null
+})
+const scheduleAuthorized = computed(() => savedSchedules.value.includes(savedSchedule.value?.id ?? ''))
+
+function authorizeSchedule(task: Task) {
+  const owner = activeTarget.value
+  openModal(PasswordDialog, {
+    task,
+    verb: '备份',
+    authorizeSchedule: true,
+    onOk: async (password: string) => {
+      closeModal()
+      if (owner !== activeTarget.value) return
+      changingAuthorization.value = true
+      try {
+        await api.startBackup(task, password, true)
+      } catch (e) {
+        if (owner === activeTarget.value) notify('fail', '无法开始授权备份', e instanceof Error ? e.message : String(e))
+      } finally {
+        changingAuthorization.value = false
+      }
+    },
+  })
+}
+
+async function revokeSchedule(task: Task) {
+  const owner = activeTarget.value
+  changingAuthorization.value = true
+  try {
+    await api.revokeScheduleCredential(task.id)
+    if (owner === activeTarget.value) await loadTasks()
+  } catch (e) {
+    if (owner === activeTarget.value) notify('fail', '无法更新定时备份授权', e instanceof Error ? e.message : String(e))
+  } finally {
+    changingAuthorization.value = false
+  }
+}
 
 const archive = ref('')
 const pathError = ref('')
@@ -551,10 +597,21 @@ onMounted(async () => {
                 <option value="week">每周</option>
               </select>
               <template v-if="interval">
-                <span class="hint">应用打开时才会执行。每次打开应用后，请先手动备份一次以解锁计划。</span>
-                <span v-if="editing?.schedule?.interval === interval && editing.target_kind === kind && editing.destination === dest" class="hint">
-                  下次定时备份 {{ scheduleStatus(editing) }}
-                </span>
+                <span class="hint">应用打开时才会执行。{{ scheduleAuthorized ? '定时备份已获授权，可以自动解锁。' : '未授权自动解锁时，每次打开应用后需先手动备份一次。' }}</span>
+                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
+                <template v-if="canSaveScheduleCredential">
+                  <div v-if="savedSchedule">
+                    <button v-if="scheduleAuthorized" type="button" class="btn sm secondary"
+                      :disabled="!!currentJob || changingAuthorization" @click="revokeSchedule(savedSchedule)">
+                      撤销定时备份授权
+                    </button>
+                    <button v-else type="button" class="btn sm secondary"
+                      :disabled="!!currentJob || changingAuthorization" @click="authorizeSchedule(savedSchedule)">
+                      允许定时备份自动解锁
+                    </button>
+                  </div>
+                  <span v-else class="hint">保存计划后可授权自动解锁。</span>
+                </template>
               </template>
             </div>
           </div>
