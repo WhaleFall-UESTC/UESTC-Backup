@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
+import { canSaveScheduleCredential, loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
@@ -111,6 +111,13 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
+const savedSchedule = computed(() => {
+  const task = tasks.value.find((task) => task.id === editing.value?.id)
+  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
+    return task
+  }
+  return null
+})
 
 const archive = ref('')
 const pathError = ref('')
@@ -254,7 +261,11 @@ async function save() {
     return
   }
   if (owner !== activeTarget.value) return
-  await loadTasks()
+  try {
+    await loadTasks()
+  } catch {
+    // 任务已经保存，首页会显示列表加载错误。
+  }
   if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
   currentPage.value = 'home'
@@ -348,7 +359,7 @@ onMounted(async () => {
     <header class="editor-header">
       <div class="editor-head">
         <p>{{ title }}</p>
-        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save">
+        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save()">
           <svg class="ico sm"><use href="#i-save" /></svg>保存更改
         </button>
       </div>
@@ -551,10 +562,10 @@ onMounted(async () => {
                 <option value="week">每周</option>
               </select>
               <template v-if="interval">
-                <span class="hint">应用打开时才会执行。每次打开应用后，请先手动备份一次以解锁计划。</span>
-                <span v-if="editing?.schedule?.interval === interval && editing.target_kind === kind && editing.destination === dest" class="hint">
-                  下次定时备份 {{ scheduleStatus(editing) }}
-                </span>
+                <span class="hint">应用打开时才会执行。</span>
+                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
+                <span v-if="canSaveScheduleCredential" class="hint">手动备份成功后，口令将保存到 Windows 凭据管理器，供定时备份使用。</span>
+                <span v-else class="hint">每次打开应用后需先手动备份一次。</span>
               </template>
             </div>
           </div>
