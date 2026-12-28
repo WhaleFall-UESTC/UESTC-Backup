@@ -115,14 +115,17 @@ const targetDir = computed({
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
 const changingAuthorization = ref(false)
+const authorizeOnSave = ref(false)
 const savedSchedule = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
-  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
+  if (task?.schedule && task.target_kind === kind.value && task.destination === dest.value) {
     return task
   }
   return null
 })
 const scheduleAuthorized = computed(() => savedSchedules.value.includes(savedSchedule.value?.id ?? ''))
+const canRequestAuthorization = computed(() => canSaveScheduleCredential.value &&
+  kind.value !== 'archive' && !!interval.value && !scheduleAuthorized.value)
 
 function authorizeSchedule(task: Task) {
   const owner = activeTarget.value
@@ -264,7 +267,7 @@ function checkPath(key: 'source' | 'dir') {
 }
 
 // 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
-async function save(stayOnPlan = false) {
+async function save() {
   const owner = activeTarget.value
   if (checkingPath.value) return
   const bad = tabs.findIndex((t) => !validate(t.key, false))
@@ -274,6 +277,7 @@ async function save(stayOnPlan = false) {
     validate(tabs[bad].key)
     return
   }
+  const requestAuthorization = canRequestAuthorization.value && authorizeOnSave.value
   const t = new taskModels.Task({
     id: editing.value?.id ?? '',
     name: name.value.trim(),
@@ -300,15 +304,21 @@ async function save(stayOnPlan = false) {
     return
   }
   if (owner !== activeTarget.value) return
-  await loadTasks()
+  try {
+    await loadTasks()
+  } catch {
+    // 任务已经保存，首页会显示列表加载错误。
+  }
   if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
-  if (stayOnPlan) {
-    editing.value = taskByName(t.name) ?? null
-    editingName.value = t.name
-    return
-  }
   currentPage.value = 'home'
+  if (requestAuthorization) {
+    const task = taskByName(t.name)
+    if (task?.schedule && task.target_kind === t.target_kind && task.destination === t.destination &&
+        !savedSchedules.value.includes(task.id)) {
+      authorizeSchedule(task)
+    }
+  }
 }
 
 function goTo(k: number) {
@@ -602,25 +612,20 @@ onMounted(async () => {
                 <option value="week">每周</option>
               </select>
               <template v-if="interval">
-                <span class="hint">应用打开时才会执行。{{ scheduleAuthorized ? '定时备份已获授权，可以自动解锁。' : '未授权自动解锁时，每次打开应用后需先手动备份一次。' }}</span>
-                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
-                <template v-if="canSaveScheduleCredential">
-                  <div v-if="savedSchedule">
-                    <button v-if="scheduleAuthorized" type="button" class="btn sm secondary"
-                      :disabled="!!currentJob || changingAuthorization" @click="revokeSchedule(savedSchedule)">
-                      撤销定时备份授权
-                    </button>
-                    <button v-else type="button" class="btn sm secondary"
-                      :disabled="!!currentJob || changingAuthorization" @click="authorizeSchedule(savedSchedule)">
-                      允许定时备份自动解锁
-                    </button>
-                  </div>
-                  <div v-else>
-                    <button type="button" class="btn sm secondary" :disabled="checkingPath"
-                      @click="save(true)">保存计划</button>
-                    <span class="hint">保存后可授权自动解锁。</span>
-                  </div>
-                </template>
+                <span class="hint">应用打开时才会执行。</span>
+                <span v-if="savedSchedule?.schedule?.interval === interval" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
+                <label v-if="canRequestAuthorization" class="check-row top">
+                  <input v-model="authorizeOnSave" type="checkbox" aria-describedby="ed-schedule-unlock" />允许定时备份自动解锁
+                </label>
+                <span v-if="canRequestAuthorization" id="ed-schedule-unlock" class="hint">保存任务后输入仓库口令，即可授权。</span>
+                <div v-if="scheduleAuthorized && savedSchedule">
+                  <span class="hint">已授权自动解锁。</span>
+                  <button type="button" class="btn sm secondary"
+                    :disabled="!!currentJob || changingAuthorization" @click="revokeSchedule(savedSchedule)">
+                    撤销定时备份授权
+                  </button>
+                </div>
+                <span v-else-if="!authorizeOnSave || !canRequestAuthorization" class="hint">未授权时，每次打开应用后需先手动备份一次。</span>
               </template>
             </div>
           </div>
