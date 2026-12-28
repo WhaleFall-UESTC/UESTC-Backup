@@ -5,6 +5,12 @@ export namespace backup {
 	    exclude_dirs?: string[];
 	    include_files?: string[];
 	    exclude_files?: string[];
+	    include_paths?: string[];
+	    exclude_paths?: string[];
+	    min_bytes?: number;
+	    max_bytes?: number;
+	    modified_from?: string;
+	    modified_to?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Filter(source);
@@ -16,6 +22,12 @@ export namespace backup {
 	        this.exclude_dirs = source["exclude_dirs"];
 	        this.include_files = source["include_files"];
 	        this.exclude_files = source["exclude_files"];
+	        this.include_paths = source["include_paths"];
+	        this.exclude_paths = source["exclude_paths"];
+	        this.min_bytes = source["min_bytes"];
+	        this.max_bytes = source["max_bytes"];
+	        this.modified_from = source["modified_from"];
+	        this.modified_to = source["modified_to"];
 	    }
 	}
 
@@ -373,6 +385,9 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    tasks: tasks.Task[];
+	    locked_schedules: string[];
+	    saved_schedules: string[];
+	    can_save_schedule_credential: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new TasksReply(source);
@@ -383,6 +398,9 @@ export namespace main {
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.tasks = this.convertValues(source["tasks"], tasks.Task);
+	        this.locked_schedules = source["locked_schedules"];
+	        this.saved_schedules = source["saved_schedules"];
+	        this.can_save_schedule_credential = source["can_save_schedule_credential"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -473,6 +491,7 @@ export namespace manager {
 	    uploaded_manifests?: number;
 	    expired_versions?: number;
 	    retention_warning?: string;
+	    credential_warning?: string;
 
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
@@ -494,6 +513,7 @@ export namespace manager {
 	        this.uploaded_manifests = source["uploaded_manifests"];
 	        this.expired_versions = source["expired_versions"];
 	        this.retention_warning = source["retention_warning"];
+	        this.credential_warning = source["credential_warning"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -519,6 +539,7 @@ export namespace manager {
 	    time: number;
 	    kind: string;
 	    task_id?: string;
+	    trigger?: string;
 	    task?: string;
 	    archive?: string;
 	    state: string;
@@ -541,6 +562,7 @@ export namespace manager {
 	        this.time = source["time"];
 	        this.kind = source["kind"];
 	        this.task_id = source["task_id"];
+	        this.trigger = source["trigger"];
 	        this.task = source["task"];
 	        this.archive = source["archive"];
 	        this.state = source["state"];
@@ -575,6 +597,8 @@ export namespace manager {
 	export class Settings {
 	    default_algorithm: string;
 	    restore_conflict: number;
+	    start_with_windows: boolean;
+	    minimize_to_tray: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -584,6 +608,8 @@ export namespace manager {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.default_algorithm = source["default_algorithm"];
 	        this.restore_conflict = source["restore_conflict"];
+	        this.start_with_windows = source["start_with_windows"];
+	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
 
@@ -696,6 +722,20 @@ export namespace repository {
 
 export namespace tasks {
 
+	export class Schedule {
+	    interval: string;
+	    next_run: number;
+
+	    static createFrom(source: any = {}) {
+	        return new Schedule(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.interval = source["interval"];
+	        this.next_run = source["next_run"];
+	    }
+	}
 	export class Task {
 	    id: string;
 	    name: string;
@@ -706,6 +746,7 @@ export namespace tasks {
 	    encrypted: boolean;
 	    retention: repository.Retention;
 	    filter?: backup.Filter;
+	    schedule?: Schedule;
 
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -722,6 +763,7 @@ export namespace tasks {
 	        this.encrypted = source["encrypted"];
 	        this.retention = this.convertValues(source["retention"], repository.Retention);
 	        this.filter = this.convertValues(source["filter"], backup.Filter);
+	        this.schedule = this.convertValues(source["schedule"], Schedule);
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

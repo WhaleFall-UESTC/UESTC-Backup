@@ -1,13 +1,6 @@
 package main
 
-import (
-	"errors"
-	"slices"
-
-	"client/internal/errs"
-	"client/internal/manager"
-	"client/internal/tasks"
-)
+import "client/internal/manager"
 
 // RemoteReply 只向界面返回资料与仓库，令牌留在 Go 进程
 type RemoteReply struct {
@@ -26,9 +19,9 @@ func (a *App) LoginRemote(username, password string) RemoteReply {
 	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
 }
 
-func (a *App) ResumeRemote() RemoteReply {
-	targets, p, err := a.remote.Resume(a.ctx)
-	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
+func (a *App) GetAccount() RemoteReply {
+	targets, profile, err := a.remote.Resume(a.ctx)
+	return RemoteReply{Reply: reply(err), Profile: profile, Targets: targets}
 }
 
 func (a *App) UpdateProfile(p manager.Profile) RemoteReply {
@@ -56,16 +49,13 @@ func (a *App) OpenRemoteRepository(target string) RepositoryReply {
 	return RepositoryReply{Reply: reply(err), Path: target, Versions: versions}
 }
 
-func (a *App) checkRemoteTarget(task tasks.Task) error {
-	if task.TargetKind != tasks.TargetRemote {
-		return nil
-	}
-	targets, err := a.remote.List(a.ctx)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(targets, task.Destination) {
-		return errs.Wrap(errors.New("当前账号无权使用该仓库，请重新登录并选择仓库"), errs.RemoteLoginRequired)
-	}
-	return nil
+// GuestTaskCount 返回登录后可合并的游客任务数量
+func (a *App) GuestTaskCount() (int, error) {
+	return manager.GuestTaskCount()
+}
+
+// MergeGuestTasks 将游客任务合并到当前账号
+func (a *App) MergeGuestTasks(target string) Reply {
+	_, err := a.remote.MergeGuestTasks(target)
+	return reply(err)
 }

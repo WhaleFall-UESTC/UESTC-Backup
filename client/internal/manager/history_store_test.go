@@ -114,7 +114,7 @@ func TestHistoryKeepsOnlyLatest200(t *testing.T) {
 	if err := saveHistory(path, seed); err != nil {
 		t.Fatalf("saveHistory() error = %v", err)
 	}
-	if err := appendHistory(RunRecord{ID: "new", Time: 300000, Kind: KindBackup, Task: "new", State: StateDone}); err != nil {
+	if err := (Workspace{}).appendHistory(RunRecord{ID: "new", Time: 300000, Kind: KindBackup, Task: "new", State: StateDone}); err != nil {
 		t.Fatalf("appendHistory() error = %v", err)
 	}
 

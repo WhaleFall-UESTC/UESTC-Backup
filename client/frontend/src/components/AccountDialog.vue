@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import * as api from '../api'
-import { account } from '../store/account'
-import { modalBusy } from '../store/modal'
+import { account, activeTarget } from '../store/account'
+import { modalBusy, openModal } from '../store/modal'
 import { notify } from '../store/notices'
+import GuestTaskMergeDialog from './GuestTaskMergeDialog.vue'
 import UserAvatar from './UserAvatar.vue'
 
-const emit = defineEmits<{ close: []; authenticated: [] }>()
+const emit = defineEmits<{ close: [] }>()
 const editing = computed(() => !!account.value)
 const signup = ref(false)
 const username = ref(account.value?.profile.username ?? '')
@@ -107,8 +108,17 @@ async function submit() {
     modalBusy.value = false
   }
   emit('close')
-  if (!saving) emit('authenticated')
   notify('ok', saving ? '已保存个人资料' : '已登录 ' + account.value?.profile.username)
+  const target = activeTarget.value
+  if (saving || !target) return
+  try {
+    const count = await api.guestTaskCount()
+    if (count && target === activeTarget.value) openModal(GuestTaskMergeDialog, { count, target })
+  } catch (e) {
+    if (target === activeTarget.value) {
+      notify('fail', '无法读取游客任务', e instanceof Error ? e.message : String(e))
+    }
+  }
 }
 
 async function logout() {

@@ -8,6 +8,7 @@ export interface Notice {
   title: string
   text?: string
   skips?: { path: string; reason: string }[]
+  excluded?: string[]
 }
 
 export const notices = ref<Notice[]>([])
@@ -17,9 +18,9 @@ export const hubOpen = ref(false)
 let seq = 0
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-export function notify(kind: NoticeKind, title: string, text?: string, skips?: Notice['skips']) {
+export function notify(kind: NoticeKind, title: string, text?: string, skips?: Notice['skips'], excluded?: string[]) {
   dismissToast()
-  notices.value.unshift({ id: ++seq, kind, title, text, skips })
+  notices.value.unshift({ id: ++seq, kind, title, text, skips, excluded })
   noticeToast.value = seq
   toastTimer = setTimeout(dismissToast, 5000)
 }

@@ -1,6 +1,6 @@
 import { account, clearAccount, type Profile } from '../store/account'
 import * as app from '../../wailsjs/go/main/App'
-import type { backup, main, manager, repository, tasks } from '../../wailsjs/go/models'
+import type { main, manager, repository, tasks } from '../../wailsjs/go/models'
 
 // errs 的类别码，数值后端定死了，前端只拿来区分情况，不去匹配错误文字
 export const ErrCode = {
@@ -58,14 +58,13 @@ export class ApiError extends Error {
   constructor(code: number, message?: string) {
     super(message ?? '未知错误')
     this.code = code
-    if (code === ErrCode.RemoteLoginRequired) clearAccount()
   }
 }
 
-export async function listTasks(): Promise<Task[]> {
+export async function listTasks(): Promise<main.TasksReply> {
   const r = await app.ListTasks()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r.tasks
+  return r
 }
 
 export async function listHistory(): Promise<RunRecord[]> {
@@ -125,12 +124,6 @@ export async function previewRetention(path: string, policy: repository.Retentio
   return r.versions ?? []
 }
 
-export async function previewBackup(source: string, filter: backup.Filter) {
-  const r = await app.PreviewBackup(source, filter)
-  if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return r
-}
-
 export async function registerRemote(username: string, email: string, phone: string, password: string) {
   const r = await app.RegisterRemote(username, email, phone, password)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
@@ -138,21 +131,32 @@ export async function registerRemote(username: string, email: string, phone: str
 
 let accountAction = 0
 
-export async function resumeRemote() {
+export async function restoreAccount() {
   const action = accountAction
-  const r = await app.ResumeRemote()
+  const r = await app.GetAccount()
   if (action !== accountAction || r.code === ErrCode.RemoteLoginRequired) return
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  account.value = { profile: r.profile, targets: r.targets ?? [] }
+  if (r.targets?.length) account.value = { profile: r.profile, targets: r.targets }
 }
 
 export async function loginRemote(username: string, password: string) {
   const action = ++accountAction
-  clearAccount()
   const r = await app.LoginRemote(username, password)
   if (action !== accountAction) return
-  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  if (r.code !== 0) {
+    clearAccount()
+    throw new ApiError(r.code, r.message)
+  }
   account.value = { profile: r.profile, targets: r.targets ?? [] }
+}
+
+export function guestTaskCount(): Promise<number> {
+  return app.GuestTaskCount()
+}
+
+export async function mergeGuestTasks(target: string) {
+  const r = await app.MergeGuestTasks(target)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
 export async function updateProfile(profile: Profile) {
@@ -165,15 +169,17 @@ export async function updateProfile(profile: Profile) {
 export async function listRemoteRepositories() {
   const session = account.value
   const r = await app.ListRemoteRepositories()
+  if (session === account.value && r.code === ErrCode.RemoteLoginRequired) clearAccount()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   if (session && session === account.value) account.value = { ...session, targets: r.targets ?? [] }
   return r.targets ?? []
 }
 
 export async function logoutRemote() {
-  ++accountAction
-  clearAccount()
+  const action = ++accountAction
   const r = await app.LogoutRemote()
+  if (action !== accountAction) return
+  clearAccount()
   if (r.code !== 0 && r.code !== ErrCode.RemoteLoginRequired) throw new ApiError(r.code, r.message)
 }
 
@@ -183,10 +189,17 @@ export async function browseArchive(path: string, password: string): Promise<Arc
   return r.records ?? []
 }
 
-export async function startBackup(name: string, password: string): Promise<string> {
-  const r = await app.StartBackup(name, password)
+export async function startBackup(task: Task, password: string, saveCredential: boolean): Promise<string> {
+  const r = saveCredential
+    ? await app.StartBackupWithScheduleCredential(task.id, password)
+    : await app.StartBackup(task.name, password)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.job_id ?? ''
+}
+
+export async function revokeScheduleCredential(id: string): Promise<void> {
+  const r = await app.RevokeScheduleCredential(id)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
 export async function browseRepository(path: string, version: string, password: string): Promise<ArchiveRecord[]> {

@@ -13,8 +13,9 @@ from flask import Flask, abort, g, redirect, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from catalog import Catalog, CatalogError
 from deployment import Host, HostError, run_deployment
-from registry import Registry, RegistryError
+from registry import Registry, RegistryError, Release
 from storage import Store
 
 
@@ -22,7 +23,7 @@ COOKIE = "__Secure-uestc-console"
 CHINA = timezone(timedelta(hours=8))
 
 
-def create_app(config=None, *, registry=None, host=None):
+def create_app(config=None, *, registry=None, catalog=None, host=None):
     app = Flask(__name__, static_url_path="/console/static")
     app.config.update(
         DATABASE=Path("/var/lib/uestc-backup-console/console.sqlite3"),
@@ -48,6 +49,7 @@ def create_app(config=None, *, registry=None, host=None):
 
     store = Store(app.config["DATABASE"])
     registry = registry or Registry(app.config.get("PACKAGE_TOKEN", ""))
+    catalog = catalog or Catalog()
     host = host or Host(app.config["ORIGIN"] + "/healthz")
     refresh_lock = threading.Lock()
     next_refresh = 0
@@ -101,12 +103,17 @@ def create_app(config=None, *, registry=None, host=None):
             return
         try:
             if time.monotonic() >= next_refresh:
+                catalog_error = False
                 try:
-                    store.sync_releases(registry.list())
-                    catalog_error = False
+                    store.sync_releases("ghcr", registry.list())
                 except RegistryError:
                     catalog_error = True
                     app.logger.warning("GHCR version listing failed")
+                try:
+                    store.sync_releases("commit", [Release(c.sha, "", c.committed) for c in catalog.list()])
+                except CatalogError:
+                    catalog_error = True
+                    app.logger.warning("source commit listing failed")
                 next_refresh = time.monotonic() + (15 if catalog_error else 60)
         finally:
             refresh_lock.release()
@@ -190,16 +197,19 @@ def create_app(config=None, *, registry=None, host=None):
         jobs = store.deployments()
         if jobs and jobs[0]["result"] == "running":
             return render_template("error.html", message="已有部署在进行。"), 409
-        if request.form.get("digest") != target.digest:
+        # 提交 SHA 天然不可变，只有镜像摘要需要防篡改重挂
+        expected = target.digest if target.origin == "ghcr" else target.revision
+        if request.form.get("digest") != expected:
             return render_template("error.html", message="版本已变化，请刷新后重新确认。"), 409
-        try:
-            current_digest = registry.resolve(target.reference)
-        except RegistryError:
-            app.logger.warning("GHCR manifest lookup failed")
-            return render_template("error.html", message="无法从 GHCR 验证目标镜像。"), 502
-        if current_digest != target.digest:
-            next_refresh = 0
-            return render_template("error.html", message="版本已变化，请刷新后重新确认。"), 409
+        if target.origin == "ghcr":
+            try:
+                current_digest = registry.resolve(target.reference)
+            except RegistryError:
+                app.logger.warning("GHCR manifest lookup failed")
+                return render_template("error.html", message="无法从 GHCR 验证目标镜像。"), 502
+            if current_digest != target.digest:
+                next_refresh = 0
+                return render_template("error.html", message="版本已变化，请刷新后重新确认。"), 409
         job = store.begin(target)
         if job is None:
             return render_template("error.html", message="已有部署在进行。"), 409

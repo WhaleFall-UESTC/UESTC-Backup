@@ -20,11 +20,16 @@ function dotClass(r: RunRecord): string {
   return ''
 }
 
+function runLabel(r: RunRecord): string {
+  if (r.kind !== 'backup') return kindLabel(r.kind)
+  return r.trigger === 'scheduled' ? '定时备份' : '手动备份'
+}
+
 const summaries = computed(() =>
   props.records.map((r) => ({
     run: r,
     text: [
-      `${kindLabel(r.kind)} — ${stateLabel(r)}`,
+      `${runLabel(r)} — ${stateLabel(r)}`,
       r.files > 0 ? `${r.files} 个文件` : '',
       r.bytes > 0 ? fmtSize(r.bytes) : '',
       r.duration > 0 ? `用时 ${fmtDur(r.duration / 1e9)}` : '',

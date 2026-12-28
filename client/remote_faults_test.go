@@ -98,7 +98,7 @@ func TestRemoteBackupFaults(t *testing.T) {
 				t.Fatal("plaintext in transfer")
 			}
 			checkRemoteDisk(t, data, pass)
-			checkFaultConfig(t, login, pass, key)
+			checkFaultConfig(t, app, login, pass, key)
 			t.Log("previous version restored byte-for-byte; retry restored new bytes and expired one version")
 		})
 	}
@@ -132,6 +132,7 @@ func singleVersion(t *testing.T, app *App, dst string) repository.VersionID {
 
 func checkFailedBackup(t *testing.T, app *App, key string, code errs.Code, hint string) {
 	t.Helper()
+	w := app.remote.Workspace()
 	r := app.StartBackup("remote", key)
 	message := r.Message
 	if key == "" {
@@ -144,8 +145,11 @@ func checkFailedBackup(t *testing.T, app *App, key string, code errs.Code, hint 
 			t.Fatalf("backup = %+v, want failure %d without publication or retention", s.Result, code)
 		}
 		message = s.Result.Message
-		h := app.ListHistory()
-		if h.Code != 0 || len(h.History) == 0 || h.History[0].State != manager.StateFailed || h.History[0].Error != message {
+		if code == errs.RemoteLoginRequired {
+			checkExpiredSession(t, app, s.ID)
+		}
+		h, err := w.ListHistory()
+		if err != nil || len(h) == 0 || h[0].State != manager.StateFailed || h[0].Error != message {
 			t.Fatal("failure missing from history")
 		}
 	}
@@ -155,9 +159,33 @@ func checkFailedBackup(t *testing.T, app *App, key string, code errs.Code, hint 
 	t.Logf("backup rejected: %s", message)
 }
 
-func checkFaultConfig(t *testing.T, secrets ...string) {
+func assertHiddenJobs(t *testing.T, a *App, id string) {
 	t.Helper()
-	for _, path := range []func() (string, error){manager.TasksPath, manager.HistoryPath} {
+	if r := a.ListHistory(); r.Code != 0 || len(r.History) != 0 {
+		t.Fatalf("ListHistory() = %+v, want empty", r)
+	}
+	for _, s := range a.GetJobs() {
+		if s.ID == id {
+			t.Fatal("GetJobs returned another account's job")
+		}
+	}
+	if r := a.CancelJob(id); r.Code == 0 {
+		t.Fatalf("CancelJob(%s) succeeded outside owner's account", id)
+	}
+}
+
+func checkExpiredSession(t *testing.T, app *App, id string) {
+	t.Helper()
+	assertHiddenJobs(t, app, id)
+	if tasks := app.ListTasks(); tasks.Code != 0 || len(tasks.Tasks) != 0 {
+		t.Fatalf("expired session tasks = %+v, want empty", tasks)
+	}
+}
+
+func checkFaultConfig(t *testing.T, app *App, secrets ...string) {
+	t.Helper()
+	w := app.remote.Workspace()
+	for _, path := range []func() (string, error){w.TasksPath, w.HistoryPath} {
 		name, err := path()
 		if err != nil {
 			t.Fatal(err)

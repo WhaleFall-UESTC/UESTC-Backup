@@ -16,9 +16,11 @@ import (
 
 // Remote 绑定一次作业开始时选定的仓库和会话
 type Remote struct {
-	client            *http.Client
-	target            string
-	token             string
+	client *http.Client
+	target string
+	token  string
+	// OnUnauthorized 只通知建立此仓库连接的会话
+	OnUnauthorized    func()
 	UploadedBlocks    int
 	UploadedManifests int
 }
@@ -61,6 +63,9 @@ func (r *Remote) request(ctx context.Context, method, path string, body io.Reade
 	_ = resp.Body.Close()
 	if resp.StatusCode == want {
 		return nil, nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized && r.OnUnauthorized != nil {
+		r.OnUnauthorized()
 	}
 	return nil, remoteStatusError(method, path, resp.StatusCode)
 }

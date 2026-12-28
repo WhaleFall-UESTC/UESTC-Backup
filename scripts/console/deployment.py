@@ -3,10 +3,12 @@ import subprocess
 import time
 from urllib.request import Request, build_opener
 
-from registry import DIGEST, SHA, NoRedirect, REPOSITORY
+from catalog import SHA
+from registry import DIGEST, NoRedirect, REPOSITORY
 
 
 COMMAND = ("/usr/bin/sudo", "-n", "/usr/local/libexec/uestc-backup-deploy")
+PHASES = ("pulling", "recreating", "fetching", "building")
 
 
 class HostError(Exception):
@@ -40,19 +42,25 @@ class Host:
         except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
             raise HostError("could not inspect running image") from None
 
-    def apply(self, digest, phase):
-        if not DIGEST.fullmatch(digest):
-            raise HostError("invalid image digest")
+    def apply(self, target, phase):
+        if target.origin == "commit":
+            reference = target.revision
+            if not SHA.fullmatch(reference):
+                raise HostError("invalid build revision")
+        else:
+            reference = f"{REPOSITORY}@{target.digest}"
+            if not DIGEST.fullmatch(target.digest):
+                raise HostError("invalid image digest")
         try:
             with subprocess.Popen(
                 self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="ascii", errors="replace",
             ) as process:
-                process.stdin.write(f"apply {REPOSITORY}@{digest}\n")
+                process.stdin.write(f"apply {reference}\n")
                 process.stdin.close()
                 for line in process.stdout:
                     value = line.strip()
-                    if value in ("pulling", "recreating"):
+                    if value in PHASES:
                         phase(value)
                 return process.wait() == 0
         except OSError:
@@ -73,6 +81,13 @@ class Host:
         return False
 
 
+def deployed(target, current):
+    # 拉取通道按镜像摘要核对，构建通道容器里没有仓库摘要，按源码提交核对
+    if target.origin == "commit":
+        return current["revision"] == target.revision
+    return current["digest"] == target.digest
+
+
 def run_deployment(store, host, job, target, logger):
     phase = "inspecting"
     result = "failed"
@@ -87,12 +102,12 @@ def run_deployment(store, host, job, target, logger):
         report(phase)
         current = host.current()
         store.set_previous(job, current)
-        if not host.apply(target.digest, report):
+        if not host.apply(target, report):
             return
         report("checking")
         if host.healthy():
             current = host.current()
-            if current["status"] == "running" and current["digest"] == target.digest:
+            if current["status"] == "running" and deployed(target, current):
                 result = "success"
     except Exception:
         logger.error("deployment %d could not complete phase=%s", job, phase)

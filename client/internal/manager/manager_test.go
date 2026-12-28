@@ -14,6 +14,9 @@ import (
 func useTempConfig(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "profiles", "guest"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	old := configDir
 	configDir = func() (string, error) { return dir, nil }
 	t.Cleanup(func() { configDir = old })

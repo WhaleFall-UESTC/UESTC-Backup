@@ -54,7 +54,7 @@ onMounted(() => input.value?.focus())
     </div>
     <div class="modal-actions">
       <button type="button" class="btn secondary" @click="emit('close')">取消</button>
-      <button type="button" class="btn primary" @click="submit">开始{{ props.verb }}</button>
+      <button type="button" class="btn primary" @click="submit">{{ '开始' + verb }}</button>
     </div>
   </div>
 </template>

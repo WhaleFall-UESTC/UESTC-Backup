@@ -98,6 +98,24 @@ onMounted(load)
 
     <div class="setting">
       <div class="setting-left">
+        <h3>登录 Windows 后启动</h3>
+      </div>
+      <div class="setting-right">
+        <input v-model="form.start_with_windows" type="checkbox" :disabled="loading || saving" @change="save" />
+      </div>
+    </div>
+
+    <div class="setting">
+      <div class="setting-left">
+        <h3>关闭窗口时驻留托盘</h3>
+      </div>
+      <div class="setting-right">
+        <input v-model="form.minimize_to_tray" type="checkbox" :disabled="loading || saving" @change="save" />
+      </div>
+    </div>
+
+    <div class="setting">
+      <div class="setting-left">
         <h3>任务文件</h3>
         <p>任务都保存在这个文件里。</p>
       </div>

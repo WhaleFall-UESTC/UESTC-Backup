@@ -14,7 +14,7 @@ const user = computed(() => account.value?.profile)
     <UserAvatar :value="user?.avatar" />
     <span class="identity">
       <strong>{{ user?.username || '登录或注册' }}</strong>
-      <span>{{ user ? user.email || user.phone || '完善账号资料' : '使用远端仓库' }}</span>
+      <span>{{ user ? user.email || user.phone || '完善账号资料' : '当前仅显示游客任务' }}</span>
     </span>
     <svg class="ico sm" aria-hidden="true"><use href="#i-arrow-right" /></svg>
   </button>

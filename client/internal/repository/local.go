@@ -36,7 +36,11 @@ func InitLocal(dir string) (*Local, error) {
 		return nil, err
 	}
 	if len(entries) != 0 {
-		return OpenLocal(local.path)
+		existing, err := OpenLocal(local.path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.New("所选文件夹已有内容，无法在这里新建备份。请新建或选择一个空文件夹。")
+		}
+		return existing, err
 	}
 	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, fs.ErrExist) {

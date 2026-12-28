@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, taskByName, tasks } from '../store/tasks'
+import { canSaveScheduleCredential, loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
@@ -29,46 +30,10 @@ const name = ref('')
 const algo = ref<'none' | 'lz77' | 'huffman'>('lz77')
 const encrypted = ref(false)
 const source = ref('')
-const includeDirs = ref('')
-const excludeDirs = ref('')
-const includeFiles = ref('')
-const excludeFiles = ref('')
-const rules = (text: string) => text.split('\n').map((s) => s.trim()).filter(Boolean)
-const filter = computed(() => ({
-  include_dirs: rules(includeDirs.value),
-  exclude_dirs: rules(excludeDirs.value),
-  include_files: rules(includeFiles.value),
-  exclude_files: rules(excludeFiles.value),
-}))
-const hasFilter = computed(() => Object.values(filter.value).some((list) => list.length > 0))
-const preview = ref<Awaited<ReturnType<typeof api.previewBackup>> | null>(null)
-const previewError = ref('')
-const previewing = ref(false)
-let previewRequest = 0
 const destDir = ref('')
 const destFile = ref('')
 const kind = ref<TargetKind>('archive')
-watch([source, filter, kind], () => {
-  previewRequest++
-  preview.value = null
-  previewError.value = ''
-  previewing.value = false
-}, { flush: 'sync' })
-
-async function refreshPreview() {
-  const request = ++previewRequest
-  preview.value = null
-  previewError.value = ''
-  previewing.value = true
-  try {
-    const result = await api.previewBackup(source.value.trim(), filter.value)
-    if (request === previewRequest) preview.value = result
-  } catch (e) {
-    if (request === previewRequest) previewError.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    if (request === previewRequest) previewing.value = false
-  }
-}
+const interval = ref('')
 const localDir = ref('')
 const remoteTarget = ref('')
 const mode = ref('all')
@@ -84,6 +49,13 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
+const savedSchedule = computed(() => {
+  const task = tasks.value.find((task) => task.id === editing.value?.id)
+  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
+    return task
+  }
+  return null
+})
 
 const archive = ref('')
 const pathError = ref('')
@@ -166,10 +138,11 @@ function validate(key: TabKey, cross = true): boolean {
   }
   if (key === 'source') {
     if (!src) return setError('source', '请选择源目录')
-    if (kind.value !== 'archive' && hasFilter.value) return setError('source', '筛选暂仅支持单文件归档，请清空规则或更改目标类型')
     if (cross && inSource) return setError('source', '备份目标在源目录里面，换一个位置')
   }
   if (key === 'target') {
+    if (kind.value === 'remote_repository' && editing.value?.filter)
+      return setError('destDir', '此任务已有筛选规则，请选择本地目标')
     if (checkingPath.value || pathError.value) return false
     if (!dst.trim()) return setError('destDir', kind.value === 'remote_repository' ? '请登录并选择远端仓库' : '请选择保存位置')
     if (cross && inSource) return setError('destDir', '备份目标在源目录里面，换一个位置')
@@ -191,6 +164,7 @@ function checkPath(key: 'source' | 'dir') {
 
 // 页签可以随便点，保存时把每一页都查一遍，跳到第一页有错的
 async function save() {
+  const owner = activeTarget.value
   if (checkingPath.value) return
   const bad = tabs.findIndex((t) => !validate(t.key, false))
   if (bad >= 0) {
@@ -208,7 +182,8 @@ async function save() {
     algorithm: algo.value,
     encrypted: encrypted.value,
     retention: retention.value,
-    filter: hasFilter.value ? filter.value : undefined,
+    schedule: kind.value !== 'archive' && interval.value ? { interval: interval.value } : undefined,
+    filter: editing.value?.filter,
   })
   try {
     if (editing.value) await api.saveTask(editing.value.name, t)
@@ -223,7 +198,13 @@ async function save() {
     saveError.value = e instanceof Error ? e.message : String(e)
     return
   }
-  await loadTasks()
+  if (owner !== activeTarget.value) return
+  try {
+    await loadTasks()
+  } catch {
+    // 任务已经保存，首页会显示列表加载错误。
+  }
+  if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
   currentPage.value = 'home'
 }
@@ -279,11 +260,8 @@ onMounted(async () => {
   algo.value = (t.algorithm as 'none' | 'lz77' | 'huffman') || 'lz77'
   encrypted.value = t.encrypted
   source.value = t.source
-  includeDirs.value = t.filter?.include_dirs?.join('\n') ?? ''
-  excludeDirs.value = t.filter?.exclude_dirs?.join('\n') ?? ''
-  includeFiles.value = t.filter?.include_files?.join('\n') ?? ''
-  excludeFiles.value = t.filter?.exclude_files?.join('\n') ?? ''
   kind.value = targetKind(t)
+  interval.value = t.schedule?.interval ?? ''
   mode.value = t.retention?.mode || 'all'
   amount.value = t.retention?.value || ''
   if (kind.value === 'local_repository') {
@@ -309,7 +287,7 @@ onMounted(async () => {
     <header class="editor-header">
       <div class="editor-head">
         <p>{{ title }}</p>
-        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save">
+        <button v-if="editing" type="button" class="btn sm primary" :disabled="checkingPath" @click="save()">
           <svg class="ico sm"><use href="#i-save" /></svg>保存更改
         </button>
       </div>
@@ -385,49 +363,23 @@ onMounted(async () => {
         </div>
       </section>
 
-      <section v-show="tab.key === 'source'" class="editor-body wide">
+      <section v-show="tab.key === 'source'" class="editor-body">
         <h2 class="page-title">源数据</h2>
-        <div class="editor-cols">
-          <div class="card panel">
-            <div class="panel-title">文件夹路径</div>
-            <p class="panel-desc">没有筛选规则时备份整个目录。</p>
-            <div class="field">
-              <div class="input-group">
-                <input
-                  v-model="source"
-                  class="input"
-                  :class="{ invalid: !!errors.source }"
-                  placeholder="选择源目录或输入路径"
-                  @input="checkPath('source')"
-                />
-                <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
-              </div>
-              <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
+        <div class="card panel">
+          <div class="panel-title">文件夹路径</div>
+          <p v-if="editing?.filter" class="hint">此任务会继续使用已有的筛选规则。</p>
+          <div class="field">
+            <div class="input-group">
+              <input
+                v-model="source"
+                class="input"
+                :class="{ invalid: !!errors.source }"
+                placeholder="选择源目录或输入路径"
+                @input="checkPath('source')"
+              />
+              <button type="button" class="btn secondary" @click="browse('source')">浏览…</button>
             </div>
-          </div>
-          <div class="card panel">
-            <div class="panel-title">筛选规则</div>
-            <template v-if="kind === 'archive' || hasFilter">
-              <p class="hint">每行一条，支持 *、? 和字符组，区分大小写。目录规则匹配目录名或以 / 分隔的相对路径；文件规则匹配文件名。排除优先。</p>
-              <div class="filter-controls">
-                <label>包含目录<textarea v-model="includeDirs" class="input" rows="2" placeholder="资料*" /></label>
-                <label>排除目录<textarea v-model="excludeDirs" class="input" rows="2" placeholder="node_modules" /></label>
-                <label>包含文件名<textarea v-model="includeFiles" class="input" rows="2" placeholder="*.txt" /></label>
-                <label>排除文件名<textarea v-model="excludeFiles" class="input" rows="2" placeholder="*.tmp" /></label>
-              </div>
-              <button type="button" class="btn secondary" :disabled="!source.trim() || previewing || kind !== 'archive'" @click="refreshPreview">
-                {{ previewing ? '正在扫描…' : '预览备份' }}
-              </button>
-              <p v-if="previewError" class="field-error" role="alert">{{ previewError }}</p>
-              <div v-if="preview" aria-live="polite">
-                <p>入选 {{ preview.files }} 个文件，原始大小 {{ preview.bytes }} 字节</p>
-                <p class="hint">排除 {{ preview.excluded?.length ?? 0 }} 项，读取失败 {{ preview.skips?.length ?? 0 }} 项</p>
-                <ul class="preview-paths">
-                  <li v-for="path in preview.paths" :key="path">{{ path }}</li>
-                </ul>
-              </div>
-            </template>
-            <p v-if="kind !== 'archive'" class="hint">筛选暂仅支持单文件归档。</p>
+            <span v-show="errors.source" class="field-error">{{ errors.source }}</span>
           </div>
         </div>
       </section>
@@ -481,8 +433,24 @@ onMounted(async () => {
         <h2 class="page-title">计划</h2>
         <div class="card panel">
           <div class="panel-title">自动运行</div>
-          <p class="hint">定时备份还没有做。任务建好以后，在首页点“立即备份”。</p>
-          <div class="schedule-summary"><span>任务不会自动运行。</span><span v-if="kind === 'archive'">每次备份都覆盖同一份归档。</span></div>
+          <p v-if="kind === 'archive'" class="hint">定时备份仅适用于增量仓库。</p>
+          <div v-else class="form-row schedule-row">
+            <label for="ed-interval">备份周期</label>
+            <div class="field">
+              <select id="ed-interval" v-model="interval" class="select">
+                <option value="">停用</option>
+                <option value="hour">每小时</option>
+                <option value="day">每天</option>
+                <option value="week">每周</option>
+              </select>
+              <template v-if="interval">
+                <span class="hint">应用打开时才会执行。</span>
+                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
+                <span v-if="canSaveScheduleCredential" class="hint">手动备份成功后，口令将保存到 Windows 凭据管理器，供定时备份使用。</span>
+                <span v-else class="hint">每次打开应用后需先手动备份一次。</span>
+              </template>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -491,7 +459,7 @@ onMounted(async () => {
         <div class="card panel">
           <div class="panel-title">保留策略</div>
           <p v-if="kind === 'archive'" class="hint">每次备份都会覆盖同一份归档。</p>
-          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" :path="dest" :remote="kind === 'remote_repository'" />
+          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" class="retention-options" :path="dest" :remote="kind === 'remote_repository'" />
         </div>
       </section>
     </form>
@@ -509,21 +477,17 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.filter-controls {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 12px 0;
+.schedule-row,
+.retention-options {
+  margin-top: 12px;
 }
-.filter-controls textarea {
-  height: auto;
-  padding: 8px;
-  resize: vertical;
+.schedule-row > label {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding-top: 0;
 }
-.preview-paths {
-  max-height: 180px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  margin-top: 8px;
+.schedule-row > .field {
+  margin-top: 0;
 }
 </style>

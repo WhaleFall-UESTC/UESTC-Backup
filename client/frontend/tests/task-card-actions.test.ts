@@ -176,3 +176,11 @@ test('任务还原入口按目标类型区分归档和本地仓库图标', async
     tasks.value = []
   }
 })
+
+test('有定时计划的任务沿用立即备份口令框', async () => {
+  const PasswordDialog = (await server.ssrLoadModule('/src/components/PasswordDialog.vue')).default
+  const scheduled = { ...task, target_kind: 'local_repository', schedule: { interval: 'day' } }
+  const manual = await renderToString(createSSRApp(PasswordDialog, { task: scheduled, verb: '备份' }))
+  assert.match(manual, /开始备份/)
+  assert.doesNotMatch(manual, /凭据管理器|type="checkbox"/)
+})

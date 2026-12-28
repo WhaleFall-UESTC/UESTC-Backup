@@ -47,6 +47,7 @@ func (s *RemoteSession) UpdateProfile(ctx context.Context, p Profile) (Profile, 
 	if err := s.request(ctx, http.MethodPut, "/auth/profile", bytes.NewReader(raw), &saved); err != nil {
 		return Profile{}, err
 	}
+	s.profile = saved
 	return saved, nil
 }
 
@@ -80,4 +81,14 @@ func (s *RemoteSession) Logout(ctx context.Context) error {
 		err = errors.Join(errors.New("无法确认服务端会话已撤销"), err)
 	}
 	return errors.Join(forgetErr, err)
+}
+
+func (s *RemoteSession) expire() error {
+	err := s.forget()
+	owner := s.workspace.target
+	s.clear()
+	if s.OnExpired != nil && owner != "" {
+		s.OnExpired(owner)
+	}
+	return err
 }

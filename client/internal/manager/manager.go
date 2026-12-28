@@ -24,18 +24,24 @@ var tasksMu sync.Mutex
 
 // TasksPath 返回任务文件的全路径
 func TasksPath() (string, error) {
-	dir, err := configDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "tasks.json"), nil
+	return Workspace{}.TasksPath()
+}
+
+// TasksPath 返回当前空间的任务文件路径
+func (w Workspace) TasksPath() (string, error) {
+	return w.path("tasks.json")
 }
 
 // ListTasks 读出全部任务；还没有任务文件时是空列表
 func ListTasks() ([]tasks.Task, error) {
+	return Workspace{}.ListTasks()
+}
+
+// ListTasks 仅访问所选空间的任务
+func (w Workspace) ListTasks() ([]tasks.Task, error) {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	path, err := TasksPath()
+	path, err := w.TasksPath()
 	if err != nil {
 		return nil, err
 	}
@@ -44,27 +50,63 @@ func ListTasks() ([]tasks.Task, error) {
 
 // AddTask 新增一条任务并落盘，名字重复报错
 func AddTask(t tasks.Task) error {
+	return Workspace{}.AddTask(t)
+}
+
+// AddTask 允许不同账号使用相同的任务名
+func (w Workspace) AddTask(t tasks.Task) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
+	return w.rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
 		return tasks.Add(list, t)
 	})
 }
 
 // SaveTask 把名为 name 的任务换成 t，换名字、换源目录或换归档路径都会重新校验；任务不存在报错
 func SaveTask(name string, t tasks.Task) error {
+	return Workspace{}.SaveTask(name, t)
+}
+
+// SaveTask 按当前账号下的原任务名更新
+func (w Workspace) SaveTask(name string, t tasks.Task) error {
+	return w.saveTask(name, t, nil)
+}
+
+func (w Workspace) saveTask(name string, t tasks.Task, discard func(tasks.Task) error) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	return rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
-		return tasks.Update(list, name, t)
+	return w.rewriteTasks(t, func(list []tasks.Task) ([]tasks.Task, error) {
+		previous := tasks.Find(list, name)
+		if previous < 0 || discard == nil {
+			return tasks.Update(list, name, t)
+		}
+		old := list[previous]
+		updated, err := tasks.Update(list, name, t)
+		if err != nil {
+			return nil, err
+		}
+		current := updated[previous]
+		if old.Schedule != nil && (current.Schedule == nil || targetForSchedule(current) != targetForSchedule(old)) {
+			return updated, discard(old)
+		}
+		return updated, nil
 	})
 }
 
 // DeleteTask 删掉一条任务并落盘；removeArchive 为真时再删归档，归档不存在视为成功
 func DeleteTask(name string, removeArchive bool) error {
+	return Workspace{}.DeleteTask(name, removeArchive)
+}
+
+// DeleteTask 只按当前账号的任务配置查找待删除的归档
+func (w Workspace) DeleteTask(name string, removeArchive bool) error {
+	return w.deleteTask(name, removeArchive, nil)
+}
+
+func (w Workspace) deleteTask(name string, removeArchive bool, discard func(tasks.Task) error) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
-	path, err := TasksPath()
+	path, err := w.TasksPath()
 	if err != nil {
 		return err
 	}
@@ -78,6 +120,11 @@ func DeleteTask(name string, removeArchive bool) error {
 	}
 	if removeArchive && list[i].TargetKind != tasks.TargetArchive {
 		return errs.Newf(errs.InvalidArgument, "只能随单文件任务删除归档")
+	}
+	if discard != nil && list[i].Schedule != nil {
+		if err := discard(list[i]); err != nil {
+			return err
+		}
 	}
 	archive := list[i].Destination
 	list = append(list[:i], list[i+1:]...)
@@ -94,13 +141,13 @@ func DeleteTask(name string, removeArchive bool) error {
 }
 
 // rewriteTasks 读出任务文件，交给 alter 改，再写回去；配置目录不存在就先建
-func rewriteTasks(t tasks.Task, alter func([]tasks.Task) ([]tasks.Task, error)) error {
+func (w Workspace) rewriteTasks(t tasks.Task, alter func([]tasks.Task) ([]tasks.Task, error)) error {
 	if t.TargetKind == "" || t.TargetKind == tasks.TargetArchive {
 		if _, _, err := SplitArchivePath(t.Destination); err != nil {
 			return err
 		}
 	}
-	path, err := TasksPath()
+	path, err := w.TasksPath()
 	if err != nil {
 		return err
 	}
@@ -113,6 +160,9 @@ func rewriteTasks(t tasks.Task, alter func([]tasks.Task) ([]tasks.Task, error)) 
 	}
 	task := list[tasks.Find(list, t.Name)]
 	if task.TargetKind == tasks.TargetLocal {
+		if err := os.MkdirAll(task.Destination, 0o700); err != nil {
+			return errs.Wrapf(err, errs.InvalidArgument, "无法创建本地仓库目录").At(task.Destination)
+		}
 		if _, err := repository.InitLocal(task.Destination); err != nil {
 			return errs.Wrapf(err, errs.InvalidArgument, "无法初始化本地仓库").At(task.Destination)
 		}

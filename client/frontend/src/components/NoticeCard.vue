@@ -20,7 +20,13 @@ function close() {
     <div class="notice-body">
       <p class="notice-title">{{ notice.title }}</p>
       <p class="notice-text">{{ notice.text }}</p>
-      <ul v-if="open && notice.skips?.length" class="skip-list">
+      <ul v-if="open && notice.excluded?.length" class="skip-list" aria-label="主动排除">
+        <li v-for="path in notice.excluded" :key="path">
+          <span class="path">{{ path }}</span>
+          <span class="skip-reason">主动排除</span>
+        </li>
+      </ul>
+      <ul v-if="open && notice.skips?.length" class="skip-list" aria-label="读取失败">
         <li v-for="s in notice.skips" :key="s.path">
           <span class="path">{{ s.path }}</span>
           <span class="skip-reason">{{ s.reason }}</span>
@@ -28,7 +34,7 @@ function close() {
       </ul>
     </div>
     <div class="notice-actions">
-      <button v-if="notice.skips?.length" type="button" class="btn sm ghost" @click="open = !open">
+      <button v-if="notice.skips?.length || notice.excluded?.length" type="button" class="btn sm ghost" @click="open = !open">
         {{ open ? '收起' : '展开' }}
       </button>
       <button type="button" class="icon-btn sm" aria-label="关闭" @click="close">

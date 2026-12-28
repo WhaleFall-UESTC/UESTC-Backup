@@ -20,11 +20,15 @@ export function DeleteRepositoryVersion(arg1:string,arg2:string,arg3:string):Pro
 
 export function DeleteTask(arg1:string,arg2:boolean):Promise<main.Reply>;
 
+export function GetAccount():Promise<main.RemoteReply>;
+
 export function GetAppInfo():Promise<main.AppInfoReply>;
 
 export function GetJobs():Promise<Array<manager.Snapshot>>;
 
 export function GetSettings():Promise<main.SettingsReply>;
+
+export function GuestTaskCount():Promise<number>;
 
 export function InspectArchive(arg1:string):Promise<main.ArchiveInfoReply>;
 
@@ -37,6 +41,8 @@ export function ListTasks():Promise<main.TasksReply>;
 export function LoginRemote(arg1:string,arg2:string):Promise<main.RemoteReply>;
 
 export function LogoutRemote():Promise<main.Reply>;
+
+export function MergeGuestTasks(arg1:string):Promise<main.Reply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
 
@@ -56,7 +62,7 @@ export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<
 
 export function RegisterRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.Reply>;
 
-export function ResumeRemote():Promise<main.RemoteReply>;
+export function RevokeScheduleCredential(arg1:string):Promise<main.Reply>;
 
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 
@@ -65,6 +71,8 @@ export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;
 export function SplitArchivePath(arg1:string):Promise<main.ArchivePathReply>;
 
 export function StartBackup(arg1:string,arg2:string):Promise<main.JobReply>;
+
+export function StartBackupWithScheduleCredential(arg1:string,arg2:string):Promise<main.JobReply>;
 
 export function StartRepositoryRestore(arg1:string,arg2:string,arg3:manager.RepositoryRestoreOptions):Promise<main.JobReply>;
 

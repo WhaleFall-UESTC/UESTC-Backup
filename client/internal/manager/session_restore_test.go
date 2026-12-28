@@ -26,6 +26,7 @@ func (s testSessionStore) remove(origin string) error {
 }
 
 func TestRememberedSession(t *testing.T) {
+	useTempConfig(t)
 	ctx := context.Background()
 	store := testSessionStore{}
 	var failure atomic.Int32
@@ -66,11 +67,15 @@ func TestRememberedSession(t *testing.T) {
 		t.Fatalf("Resume with unavailable server = %v, want error and preserved session", err)
 	}
 	failure.Store(0)
+	targets, profile, err := reopened.Resume(ctx)
+	if err != nil || profile.Username != "alice" || len(targets) != 1 || reopened.Workspace().Target() != targets[0] {
+		t.Fatalf("Resume after reconnect = %v, %v, %v", targets, profile, err)
+	}
 	if _, err := reopened.OpenRemote(server.URL + "/repos/alice"); err != nil {
 		t.Fatalf("OpenRemote after reconnect = %v", err)
 	}
 	failure.Store(http.StatusUnauthorized)
-	if _, _, err := reopened.Resume(ctx); !errors.Is(err, errs.New(errs.RemoteLoginRequired)) || store[server.URL] != "" {
+	if _, err := reopened.List(ctx); !errors.Is(err, errs.New(errs.RemoteLoginRequired)) || store[server.URL] != "" {
 		t.Fatalf("Resume with rejected token = %v, want relogin and deleted credential", err)
 	}
 

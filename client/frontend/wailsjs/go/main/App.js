@@ -30,6 +30,10 @@ export function DeleteTask(arg1, arg2) {
   return window['go']['main']['App']['DeleteTask'](arg1, arg2);
 }
 
+export function GetAccount() {
+  return window['go']['main']['App']['GetAccount']();
+}
+
 export function GetAppInfo() {
   return window['go']['main']['App']['GetAppInfo']();
 }
@@ -40,6 +44,10 @@ export function GetJobs() {
 
 export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
+}
+
+export function GuestTaskCount() {
+  return window['go']['main']['App']['GuestTaskCount']();
 }
 
 export function InspectArchive(arg1) {
@@ -64,6 +72,10 @@ export function LoginRemote(arg1, arg2) {
 
 export function LogoutRemote() {
   return window['go']['main']['App']['LogoutRemote']();
+}
+
+export function MergeGuestTasks(arg1) {
+  return window['go']['main']['App']['MergeGuestTasks'](arg1);
 }
 
 export function OpenFolder(arg1) {
@@ -102,8 +114,8 @@ export function RegisterRemote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RegisterRemote'](arg1, arg2, arg3, arg4);
 }
 
-export function ResumeRemote() {
-  return window['go']['main']['App']['ResumeRemote']();
+export function RevokeScheduleCredential(arg1) {
+  return window['go']['main']['App']['RevokeScheduleCredential'](arg1);
 }
 
 export function SaveSettings(arg1) {
@@ -120,6 +132,10 @@ export function SplitArchivePath(arg1) {
 
 export function StartBackup(arg1, arg2) {
   return window['go']['main']['App']['StartBackup'](arg1, arg2);
+}
+
+export function StartBackupWithScheduleCredential(arg1, arg2) {
+  return window['go']['main']['App']['StartBackupWithScheduleCredential'](arg1, arg2);
 }
 
 export function StartRepositoryRestore(arg1, arg2, arg3) {

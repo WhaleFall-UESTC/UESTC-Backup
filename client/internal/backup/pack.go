@@ -15,9 +15,10 @@ import (
 
 // PackOptions 是打包的可选参数。Password 不为空时，压缩之后再加密
 type PackOptions struct {
-	Algorithm Algorithm
-	Password  string
-	Progress  func(Progress)
+	RequireExistingRepository bool
+	Algorithm                 Algorithm
+	Password                  string
+	Progress                  func(Progress)
 }
 
 // packFiles 是打包时三个阶段的产物各写到哪：不压缩的归档、压缩后的归档、密文。
@@ -36,6 +37,21 @@ func Pack(ctx context.Context, dst, src string, entries []Entry, opts PackOption
 	}
 	if !opts.Algorithm.compressible() {
 		return nil, errs.Newf(errs.InvalidArgument, "unknown algorithm %d", opts.Algorithm)
+	}
+
+	dir, err := ResolveOutputDirectory(filepath.Dir(dst))
+	if err != nil {
+		return nil, err
+	}
+	source, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckDestination(filepath.Join(dir, filepath.Base(dst)), source); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
 	}
 
 	files := packFiles{raw: dst + ".tmp", compressed: dst + ".cmp.tmp", encrypted: dst + ".enc.tmp"}

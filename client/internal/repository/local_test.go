@@ -85,8 +85,9 @@ func TestInitLocalPreservesNonEmptyDirectory(t *testing.T) {
 	if err := os.WriteFile(file, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InitLocal(dir); err == nil {
-		t.Fatal("InitLocal accepted a nonempty directory")
+	want := "所选文件夹已有内容，无法在这里新建备份。请新建或选择一个空文件夹。"
+	if _, err := InitLocal(dir); err == nil || err.Error() != want {
+		t.Fatalf("InitLocal(%q) = %v, want %q", dir, err, want)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil || string(data) != "keep" {

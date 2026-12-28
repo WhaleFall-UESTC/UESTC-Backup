@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"client/internal/errs"
 )
@@ -28,27 +29,24 @@ func (s *RemoteSession) RememberRemote(address, certificate string) {
 func (s *RemoteSession) Resume(ctx context.Context) ([]string, Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.resume(ctx)
-}
-
-func (s *RemoteSession) resume(ctx context.Context) ([]string, Profile, error) {
-	saved := s.remembered
-	if s.token == "" {
-		if saved == nil {
-			return nil, Profile{}, errs.New(errs.RemoteLoginRequired)
-		}
-		token, err := saved.store.load(saved.origin)
-		if err != nil {
-			return nil, Profile{}, errs.Wrap(errors.New("无法读取本机登录凭据"), errs.IO)
-		}
-		if token == "" {
-			return nil, Profile{}, errs.New(errs.RemoteLoginRequired)
-		}
-		if err := s.connect(saved.origin, saved.certificate); err != nil {
-			return nil, Profile{}, err
-		}
-		s.token = token
+	if s.token != "" {
+		return slices.Clone(s.targets), s.profile, nil
 	}
+	saved := s.remembered
+	if saved == nil {
+		return nil, Profile{}, nil
+	}
+	token, err := saved.store.load(saved.origin)
+	if err != nil {
+		return nil, Profile{}, errs.Newf(errs.IO, "无法读取本机登录凭据")
+	}
+	if token == "" {
+		return nil, Profile{}, nil
+	}
+	if err := s.connect(saved.origin, saved.certificate); err != nil {
+		return nil, Profile{}, err
+	}
+	s.token = token
 
 	var profile Profile
 	if err := s.request(ctx, http.MethodGet, "/auth/profile", nil, &profile); err != nil {
@@ -60,7 +58,24 @@ func (s *RemoteSession) resume(ctx context.Context) ([]string, Profile, error) {
 		s.clear()
 		return nil, Profile{}, err
 	}
+	if err := s.bindAccount(profile, targets); err != nil {
+		s.clear()
+		return nil, Profile{}, err
+	}
 	return targets, profile, nil
+}
+
+func (s *RemoteSession) bindAccount(profile Profile, targets []string) error {
+	if len(targets) == 0 {
+		return errors.New("账号没有可用的私有仓库")
+	}
+	workspace := Workspace{target: targets[0]}
+	if err := workspace.importLegacy(targets); err != nil {
+		return err
+	}
+	s.workspace = workspace
+	s.profile = profile
+	return nil
 }
 
 func (s *RemoteSession) forget() error {

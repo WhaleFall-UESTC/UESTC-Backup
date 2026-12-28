@@ -39,7 +39,7 @@ async function preview() {
 
 <template>
   <div class="form">
-    <div class="segmented pill" role="radiogroup" aria-label="保留策略">
+    <div class="segmented" role="radiogroup" aria-label="保留策略">
       <label><input v-model="mode" type="radio" value="all" />保留全部</label>
       <label><input v-model="mode" type="radio" value="count" />最近 N 版</label>
       <label><input v-model="mode" type="radio" value="days" />最近 N 天</label>

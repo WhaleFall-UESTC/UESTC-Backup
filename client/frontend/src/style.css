@@ -787,13 +787,6 @@ textarea {
   font-weight: 700;
 }
 
-.panel-desc {
-  margin-top: 4px;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--g500);
-}
-
 .page-title {
   margin-bottom: 20px;
   font-size: 20px;
@@ -1787,8 +1780,6 @@ td:last-child {
   margin: 0 auto;
 }
 
-.editor-body.wide,
-.editor-foot.wide,
 .flow-body.wide,
 .flow-foot.wide {
   max-width: 1000px;
@@ -1796,13 +1787,6 @@ td:last-child {
 
 .editor-foot {
   padding-top: 32px;
-}
-
-.editor-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
 }
 
 .panel .field {
@@ -2407,7 +2391,6 @@ mark {
 /* 窗口比 960 还窄时，并排的几块改成上下叠放 */
 @media (max-width: 860px) {
   .entry-grid,
-  .editor-cols,
   .setting {
     grid-template-columns: 1fr;
   }

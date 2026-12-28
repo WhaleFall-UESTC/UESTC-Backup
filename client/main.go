@@ -15,6 +15,9 @@ var assets embed.FS
 var version = "dev"
 
 func main() {
+	if !ensureSingleInstance() {
+		return
+	}
 	app := NewApp()
 
 	err := wails.Run(&options.App{

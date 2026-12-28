@@ -17,20 +17,27 @@ func start(spec jobSpec, exec func(ctx context.Context, emit func(backup.Progres
 	defer jobsMu.Unlock()
 	for _, other := range jobs {
 		if other.state == StateRunning {
-			return "", errs.Newf(errs.JobBusy, "job %s is still running", other.id)
+			return "", errs.New(errs.JobBusy)
+		}
+	}
+	if spec.claim != nil {
+		if err := spec.claim(); err != nil {
+			return "", err
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	nextJobID++
 	j := &job{
-		id:      fmt.Sprintf("job-%d", nextJobID),
-		kind:    spec.kind,
-		taskID:  spec.taskID,
-		task:    spec.task,
-		archive: spec.archive,
-		state:   StateRunning,
-		cancel:  cancel,
-		done:    make(chan struct{}),
+		workspace: spec.workspace,
+		id:        fmt.Sprintf("job-%d", nextJobID),
+		kind:      spec.kind,
+		trigger:   spec.trigger,
+		taskID:    spec.taskID,
+		task:      spec.task,
+		archive:   spec.archive,
+		state:     StateRunning,
+		cancel:    cancel,
+		done:      make(chan struct{}),
 	}
 	jobs[j.id] = j
 	go runJob(ctx, j, exec)
