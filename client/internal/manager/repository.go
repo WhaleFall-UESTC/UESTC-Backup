@@ -16,23 +16,29 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 		return "", errs.Wrap(errors.New("请输入仓库口令解锁备份"), errs.InvalidArgument)
 	}
 	var store repository.EncryptedStore
-	var err error
-	if t.TargetKind == tasks.TargetRemote {
-		store, err = s.OpenRemote(t.Destination)
-	} else {
-		store, err = repository.OpenLocal(t.Destination)
-	}
-	if err != nil {
-		return "", err
+	if t.TargetKind == tasks.TargetLocal {
+		local, err := repository.OpenLocal(t.Destination)
+		if err != nil {
+			return "", err
+		}
+		store = local
 	}
 	return start(jobSpec{kind: KindBackup, taskID: t.ID, task: t.Name, archive: t.Destination}, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+		target := store
+		if t.TargetKind == tasks.TargetRemote {
+			remote, err := s.openRemote(ctx, t.Destination)
+			if err != nil {
+				return nil, err
+			}
+			target = remote
+		}
 		var last backup.Progress
-		skips, err := backup.BackupRepository(ctx, store, t.Source, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
+		skips, err := backup.BackupRepository(ctx, target, t.Source, backup.PackOptions{Algorithm: algo, Password: password, Progress: func(p backup.Progress) {
 			last = p
 			emit(p)
 		}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips)}
-		if remote, ok := store.(*repository.Remote); ok {
+		if remote, ok := target.(*repository.Remote); ok {
 			if errors.Is(err, errs.ErrWrongPassword) {
 				err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
 			}
@@ -43,7 +49,7 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 			result.Files = last.DoneFiles
 			result.Bytes = last.DoneBytes
 		}
-		result.applyRetention(ctx, store, t.Retention, password, err)
+		result.applyRetention(ctx, target, t.Retention, password, err)
 		return result, err
 	})
 }

@@ -22,11 +22,12 @@ import (
 
 // RemoteSession 将令牌限定在一次登录的服务地址，切换账号和刷新仓库串行执行
 type RemoteSession struct {
-	mu      sync.Mutex
-	client  *http.Client
-	server  string
-	token   string
-	targets []string
+	mu         sync.Mutex
+	client     *http.Client
+	server     string
+	token      string
+	targets    []string
+	remembered *rememberedSession
 }
 
 var remoteID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
@@ -45,6 +46,9 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clear()
+	if err := s.forget(); err != nil {
+		return nil, Profile{}, err
+	}
 	if strings.TrimSpace(username) == "" || password == "" {
 		return nil, Profile{}, errs.Newf(errs.InvalidArgument, "请输入账号和密码")
 	}
@@ -73,6 +77,13 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 	if err != nil {
 		s.clear()
 		return nil, Profile{}, err
+	}
+	if saved := s.remembered; saved != nil && saved.origin == s.server {
+		if err := saved.store.save(s.server, s.token); err != nil {
+			_ = s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
+			s.clear()
+			return nil, Profile{}, errs.Wrap(errors.New("无法保存本机登录凭据"), errs.IO)
+		}
 	}
 	return targets, login.Profile, nil
 }
@@ -111,6 +122,10 @@ func (s *RemoteSession) clear() {
 func (s *RemoteSession) List(ctx context.Context) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.token == "" && s.remembered != nil {
+		targets, _, err := s.resume(ctx)
+		return targets, err
+	}
 	return s.list(ctx)
 }
 
@@ -137,8 +152,23 @@ func (s *RemoteSession) list(ctx context.Context) ([]string, error) {
 
 // OpenRemote 只将令牌发送给本次登录列出的仓库，任务文件不能指定另一个主机
 func (s *RemoteSession) OpenRemote(target string) (*repository.Remote, error) {
+	return s.openRemote(context.Background(), target)
+}
+
+func (s *RemoteSession) openRemote(ctx context.Context, target string) (*repository.Remote, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.remembered != nil {
+		var err error
+		if s.token == "" {
+			_, _, err = s.resume(ctx)
+		} else {
+			_, err = s.list(ctx)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !slices.Contains(s.targets, target) {
 		return nil, errs.New(errs.RemoteLoginRequired)
 	}
@@ -181,8 +211,10 @@ func (s *RemoteSession) readResponse(resp *http.Response, result any) error {
 		if s.token == "" {
 			return errors.New("账号或密码错误")
 		}
+		expired := errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+		forgetErr := s.forget()
 		s.clear()
-		return errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+		return errors.Join(forgetErr, expired)
 	case http.StatusConflict:
 		return errors.New("用户名、邮箱或手机号已被使用")
 	case http.StatusBadRequest:

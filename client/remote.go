@@ -26,6 +26,11 @@ func (a *App) LoginRemote(username, password string) RemoteReply {
 	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
 }
 
+func (a *App) ResumeRemote() RemoteReply {
+	targets, p, err := a.remote.Resume(a.ctx)
+	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
+}
+
 func (a *App) UpdateProfile(p manager.Profile) RemoteReply {
 	saved, err := a.remote.UpdateProfile(a.ctx, p)
 	return RemoteReply{Reply: reply(err), Profile: saved}

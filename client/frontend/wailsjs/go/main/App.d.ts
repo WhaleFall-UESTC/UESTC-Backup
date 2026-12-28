@@ -56,6 +56,8 @@ export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<
 
 export function RegisterRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.Reply>;
 
+export function ResumeRemote():Promise<main.RemoteReply>;
+
 export function SaveSettings(arg1:manager.Settings):Promise<main.Reply>;
 
 export function SaveTask(arg1:string,arg2:tasks.Task):Promise<main.Reply>;

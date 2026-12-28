@@ -51,8 +51,9 @@ async function askBackup(t: Task) {
   if (targetKind(t) !== 'archive' || t.encrypted) {
     if (remote) {
       const login = () => openModal(markRaw(AccountDialog), { onAuthenticated: () => askBackup(t) })
-      if (!account.value) return login()
       try {
+        if (!account.value) await api.resumeRemote()
+        if (!account.value) return login()
         if (!(await api.listRemoteRepositories()).includes(t.destination)) {
           notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
           return

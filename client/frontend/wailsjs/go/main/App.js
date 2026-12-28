@@ -102,6 +102,10 @@ export function RegisterRemote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RegisterRemote'](arg1, arg2, arg3, arg4);
 }
 
+export function ResumeRemote() {
+  return window['go']['main']['App']['ResumeRemote']();
+}
+
 export function SaveSettings(arg1) {
   return window['go']['main']['App']['SaveSettings'](arg1);
 }
