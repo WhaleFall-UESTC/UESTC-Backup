@@ -38,6 +38,21 @@ func Pack(ctx context.Context, dst, src string, entries []Entry, opts PackOption
 		return nil, errs.Newf(errs.InvalidArgument, "unknown algorithm %d", opts.Algorithm)
 	}
 
+	dir, err := ResolveOutputDirectory(filepath.Dir(dst))
+	if err != nil {
+		return nil, err
+	}
+	source, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckDestination(filepath.Join(dir, filepath.Base(dst)), source); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+
 	files := packFiles{raw: dst + ".tmp", compressed: dst + ".cmp.tmp", encrypted: dst + ".enc.tmp"}
 	// 原样归档和压缩后的归档都是明文。带口令时把它们放到本机的暂存目录，不经过目标目录
 	if opts.Password != "" {

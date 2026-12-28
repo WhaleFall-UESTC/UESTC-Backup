@@ -262,29 +262,7 @@ func validateLocalDestination(source, destination string) error {
 	if err != nil {
 		return err
 	}
-	parent, err := filepath.Abs(destination)
-	if err != nil {
-		return err
-	}
-	for {
-		_, err := os.Lstat(parent)
-		if err == nil {
-			break
-		}
-		next := filepath.Dir(parent)
-		if !os.IsNotExist(err) || next == parent {
-			return errs.Wrap(err, errs.InvalidArgument).At(destination)
-		}
-		parent = next
-	}
-	info, err := os.Stat(parent)
-	if err != nil {
-		return errs.Wrap(err, errs.InvalidArgument).At(destination)
-	}
-	if !info.IsDir() {
-		return errs.Newf(errs.InvalidArgument, "repository target is not a directory").At(destination)
-	}
-	resolved, err := filepath.EvalSymlinks(parent)
+	resolved, err := backup.ResolveOutputDirectory(destination)
 	if err != nil {
 		return errs.Wrap(err, errs.InvalidArgument).At(destination)
 	}

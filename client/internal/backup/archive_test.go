@@ -13,6 +13,21 @@ import (
 	"time"
 )
 
+func TestPackCreatesOutputDirectory(t *testing.T) {
+	src := t.TempDir()
+	writeFile(t, filepath.Join(src, "a.txt"), "contents")
+	entries := scanOK(t, src)
+	for _, password := range []string{"", "password"} {
+		dst := filepath.Join(t.TempDir(), "missing", "nested", "backup.dbkp")
+		if _, err := Pack(context.Background(), dst, src, entries, PackOptions{Password: password}); err != nil {
+			t.Fatalf("Pack(%q) = %v, want success", dst, err)
+		}
+		if _, err := os.Stat(dst); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // 归档大小必须和按布局算出来的字节数完全相等。
 func TestPackSizeFollowsLayout(t *testing.T) {
 	sizes := []int{0, 1, 511, 512, 513, 1024, 300 << 10}
