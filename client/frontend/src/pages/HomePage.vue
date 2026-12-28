@@ -5,7 +5,7 @@ import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
-import { loadTasks, savedSchedules, tasks, tasksError, taskQuery } from '../store/tasks'
+import { canSaveScheduleCredential, loadTasks, savedSchedules, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -83,7 +83,7 @@ async function askBackup(t: Task) {
 async function startBackup(t: Task, password: string) {
   const owner = activeTarget.value
   try {
-    await api.startBackup(t, password, false)
+    await api.startBackup(t, password, canSaveScheduleCredential.value && !!t.schedule)
   } catch (e) {
     if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {

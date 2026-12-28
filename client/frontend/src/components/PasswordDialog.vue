@@ -3,14 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import type { Task } from '../api'
 import { targetKind } from '../task-target'
 
-const props = defineProps<{ task: Task; verb: string; error?: string; authorizeSchedule?: boolean }>()
+const props = defineProps<{ task: Task; verb: string; error?: string }>()
 const emit = defineEmits<{ ok: [string]; close: [] }>()
 
 const pw = ref('')
 const error = ref(props.error ?? '')
 const input = ref<HTMLInputElement>()
 const repository = computed(() => targetKind(props.task) !== 'archive')
-const scheduled = computed(() => repository.value && !!props.task.schedule && props.verb === '备份')
 const description = computed(() =>
   repository.value ? `请输入「${props.task.name}」的仓库口令。` : props.verb === '校验'
     ? `「${props.task.name}」的归档是加密的，校验时需要口令。`
@@ -35,7 +34,7 @@ onMounted(() => input.value?.focus())
 
 <template>
   <div>
-    <h2>{{ authorizeSchedule ? '允许定时备份自动解锁' : '输入口令' }}</h2>
+    <h2>输入口令</h2>
     <p>{{ description }}</p>
     <div class="field">
       <input
@@ -51,13 +50,11 @@ onMounted(() => input.value?.focus())
         @input="error = ''"
       />
       <span class="hint">{{ hint }}</span>
-      <span v-if="authorizeSchedule" class="hint">这会立即运行一次备份。成功后，口令将存入 Windows 凭据管理器，重新打开应用后定时备份也能自动解锁。</span>
-      <span v-else-if="scheduled" class="hint">备份成功后，本次运行期间可用此口令定时备份。</span>
       <span v-if="error" class="field-error">{{ error }}</span>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn secondary" @click="emit('close')">取消</button>
-      <button type="button" class="btn primary" @click="submit">{{ authorizeSchedule ? '备份并授权' : '开始' + verb }}</button>
+      <button type="button" class="btn primary" @click="submit">{{ '开始' + verb }}</button>
     </div>
   </div>
 </template>

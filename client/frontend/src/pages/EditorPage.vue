@@ -2,16 +2,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { canSaveScheduleCredential, loadTasks, savedSchedules, scheduleStatus, taskByName, tasks } from '../store/tasks'
-import { currentJob } from '../store/jobs'
-import { closeModal, openModal } from '../store/modal'
+import { canSaveScheduleCredential, loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
 import { displayPath, retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
 import { tasks as taskModels } from '../../wailsjs/go/models'
-import PasswordDialog from '../components/PasswordDialog.vue'
 import RemoteTarget from '../components/RemoteTarget.vue'
 import RetentionOptions from '../components/RetentionOptions.vue'
 
@@ -114,52 +111,13 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
-const changingAuthorization = ref(false)
-const authorizeOnSave = ref(true)
 const savedSchedule = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
-  if (task?.schedule && task.target_kind === kind.value && task.destination === dest.value) {
+  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
     return task
   }
   return null
 })
-const scheduleAuthorized = computed(() => savedSchedules.value.includes(savedSchedule.value?.id ?? ''))
-const canRequestAuthorization = computed(() => canSaveScheduleCredential.value &&
-  kind.value !== 'archive' && !!interval.value && !scheduleAuthorized.value)
-
-function authorizeSchedule(task: Task) {
-  const owner = activeTarget.value
-  openModal(PasswordDialog, {
-    task,
-    verb: '备份',
-    authorizeSchedule: true,
-    onOk: async (password: string) => {
-      closeModal()
-      if (owner !== activeTarget.value) return
-      changingAuthorization.value = true
-      try {
-        await api.startBackup(task, password, true)
-      } catch (e) {
-        if (owner === activeTarget.value) notify('fail', '无法开始授权备份', e instanceof Error ? e.message : String(e))
-      } finally {
-        changingAuthorization.value = false
-      }
-    },
-  })
-}
-
-async function revokeSchedule(task: Task) {
-  const owner = activeTarget.value
-  changingAuthorization.value = true
-  try {
-    await api.revokeScheduleCredential(task.id)
-    if (owner === activeTarget.value) await loadTasks()
-  } catch (e) {
-    if (owner === activeTarget.value) notify('fail', '无法更新定时备份授权', e instanceof Error ? e.message : String(e))
-  } finally {
-    changingAuthorization.value = false
-  }
-}
 
 const archive = ref('')
 const pathError = ref('')
@@ -277,7 +235,6 @@ async function save() {
     validate(tabs[bad].key)
     return
   }
-  const requestAuthorization = canRequestAuthorization.value && authorizeOnSave.value
   const t = new taskModels.Task({
     id: editing.value?.id ?? '',
     name: name.value.trim(),
@@ -312,13 +269,6 @@ async function save() {
   if (owner !== activeTarget.value) return
   notify('ok', editing.value ? '已保存任务' : '已创建任务', `「${t.name}」`)
   currentPage.value = 'home'
-  if (requestAuthorization) {
-    const task = taskByName(t.name)
-    if (task?.schedule && task.target_kind === t.target_kind && task.destination === t.destination &&
-        !savedSchedules.value.includes(task.id)) {
-      authorizeSchedule(task)
-    }
-  }
 }
 
 function goTo(k: number) {
@@ -613,19 +563,9 @@ onMounted(async () => {
               </select>
               <template v-if="interval">
                 <span class="hint">应用打开时才会执行。</span>
-                <span v-if="savedSchedule?.schedule?.interval === interval" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
-                <label v-if="canRequestAuthorization" class="check-row top">
-                  <input v-model="authorizeOnSave" type="checkbox" aria-describedby="ed-schedule-unlock" />允许定时备份自动解锁
-                </label>
-                <span v-if="canRequestAuthorization" id="ed-schedule-unlock" class="hint">保存任务后输入仓库口令，即可授权。</span>
-                <div v-if="scheduleAuthorized && savedSchedule">
-                  <span class="hint">已授权自动解锁。</span>
-                  <button type="button" class="btn sm secondary"
-                    :disabled="!!currentJob || changingAuthorization" @click="revokeSchedule(savedSchedule)">
-                    撤销定时备份授权
-                  </button>
-                </div>
-                <span v-else-if="!authorizeOnSave || !canRequestAuthorization" class="hint">未授权时，每次打开应用后需先手动备份一次。</span>
+                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
+                <span v-if="canSaveScheduleCredential" class="hint">手动备份成功后，口令将保存到 Windows 凭据管理器，供定时备份使用。</span>
+                <span v-else class="hint">每次打开应用后需先手动备份一次。</span>
               </template>
             </div>
           </div>
