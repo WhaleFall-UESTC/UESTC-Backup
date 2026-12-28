@@ -28,6 +28,8 @@ export function GetJobs():Promise<Array<manager.Snapshot>>;
 
 export function GetSettings():Promise<main.SettingsReply>;
 
+export function GuestTaskCount():Promise<number>;
+
 export function InspectArchive(arg1:string):Promise<main.ArchiveInfoReply>;
 
 export function ListHistory():Promise<main.HistoryReply>;
@@ -39,6 +41,8 @@ export function ListTasks():Promise<main.TasksReply>;
 export function LoginRemote(arg1:string,arg2:string):Promise<main.RemoteReply>;
 
 export function LogoutRemote():Promise<main.Reply>;
+
+export function MergeGuestTasks(arg1:string):Promise<main.Reply>;
 
 export function OpenFolder(arg1:string):Promise<main.Reply>;
 

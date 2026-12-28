@@ -46,6 +46,10 @@ export function GetSettings() {
   return window['go']['main']['App']['GetSettings']();
 }
 
+export function GuestTaskCount() {
+  return window['go']['main']['App']['GuestTaskCount']();
+}
+
 export function InspectArchive(arg1) {
   return window['go']['main']['App']['InspectArchive'](arg1);
 }
@@ -68,6 +72,10 @@ export function LoginRemote(arg1, arg2) {
 
 export function LogoutRemote() {
   return window['go']['main']['App']['LogoutRemote']();
+}
+
+export function MergeGuestTasks(arg1) {
+  return window['go']['main']['App']['MergeGuestTasks'](arg1);
 }
 
 export function OpenFolder(arg1) {
