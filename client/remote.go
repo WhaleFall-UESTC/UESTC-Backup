@@ -48,3 +48,14 @@ func (a *App) OpenRemoteRepository(target string) RepositoryReply {
 	versions, err := store.ListVersions(a.ctx)
 	return RepositoryReply{Reply: reply(err), Path: target, Versions: versions}
 }
+
+// GuestTaskCount 返回登录后可合并的游客任务数量
+func (a *App) GuestTaskCount() (int, error) {
+	return manager.GuestTaskCount()
+}
+
+// MergeGuestTasks 将游客任务合并到当前账号
+func (a *App) MergeGuestTasks(target string) Reply {
+	_, err := a.remote.MergeGuestTasks(target)
+	return reply(err)
+}
