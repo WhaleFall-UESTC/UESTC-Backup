@@ -34,6 +34,9 @@ export async function initWorkspace() {
     clearAccount()
     notify('warn', '登录已过期，请重新登录')
   })
-  await restoreAccount()
-  if (!activeTarget.value) switchWorkspace()
+  try {
+    await restoreAccount()
+  } finally {
+    if (!activeTarget.value) switchWorkspace()
+  }
 }

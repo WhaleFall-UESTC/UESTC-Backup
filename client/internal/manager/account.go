@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"slices"
 
 	"client/internal/errs"
 )
@@ -56,23 +56,39 @@ func (s *RemoteSession) Logout(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.clear()
-	if s.token == "" {
-		return nil
+	if s.token == "" && s.remembered != nil {
+		saved := s.remembered
+		token, err := saved.store.load(saved.origin)
+		if err != nil {
+			return errors.Join(s.forget(), errors.New("无法确认服务端会话已撤销"))
+		}
+		if token != "" {
+			if err := s.connect(saved.origin, saved.certificate); err != nil {
+				return errors.Join(s.forget(), err)
+			}
+			s.token = token
+		}
 	}
-	return s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
+	forgetErr := s.forget()
+	if s.token == "" {
+		return forgetErr
+	}
+	err := s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
+	if errors.Is(err, errs.New(errs.RemoteLoginRequired)) {
+		err = nil
+	}
+	if err != nil {
+		err = errors.Join(errors.New("无法确认服务端会话已撤销"), err)
+	}
+	return errors.Join(forgetErr, err)
 }
 
-// Account 让重载后的界面与 Go 中仍有效的会话一致，不返回令牌
-func (s *RemoteSession) Account() (Profile, []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.profile, slices.Clone(s.targets)
-}
-
-func (s *RemoteSession) expire() {
+func (s *RemoteSession) expire() error {
+	err := s.forget()
 	owner := s.workspace.target
 	s.clear()
 	if s.OnExpired != nil && owner != "" {
 		s.OnExpired(owner)
 	}
+	return err
 }

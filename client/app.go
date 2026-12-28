@@ -39,6 +39,7 @@ func NewApp() *App {
 // startup 保存上下文并订阅作业事件，之后前端经 job:progress、job:finished 收快照
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.remote.RememberRemote(a.remoteOrigin, a.remoteCert)
 	a.scheduler = manager.NewScheduler(&a.remote)
 	a.remote.OnExpired = func(target string) { runtime.EventsEmit(a.ctx, "account:expired", target) }
 	a.unsubJob = manager.Subscribe(func(s manager.Snapshot) {

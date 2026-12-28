@@ -129,13 +129,20 @@ export async function registerRemote(username: string, email: string, phone: str
   if (r.code !== 0) throw new ApiError(r.code, r.message)
 }
 
+let accountAction = 0
+
 export async function restoreAccount() {
+  const action = accountAction
   const r = await app.GetAccount()
+  if (action !== accountAction || r.code === ErrCode.RemoteLoginRequired) return
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
   if (r.targets?.length) account.value = { profile: r.profile, targets: r.targets }
 }
 
 export async function loginRemote(username: string, password: string) {
+  const action = ++accountAction
   const r = await app.LoginRemote(username, password)
+  if (action !== accountAction) return
   if (r.code !== 0) {
     clearAccount()
     throw new ApiError(r.code, r.message)
@@ -169,7 +176,9 @@ export async function listRemoteRepositories() {
 }
 
 export async function logoutRemote() {
+  const action = ++accountAction
   const r = await app.LogoutRemote()
+  if (action !== accountAction) return
   clearAccount()
   if (r.code !== 0 && r.code !== ErrCode.RemoteLoginRequired) throw new ApiError(r.code, r.message)
 }

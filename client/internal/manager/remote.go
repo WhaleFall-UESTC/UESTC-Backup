@@ -27,6 +27,7 @@ type RemoteSession struct {
 	server     string
 	token      string
 	targets    []string
+	remembered *rememberedSession
 	workspace  Workspace
 	generation uint64
 	passwords  map[scheduledTarget]string
@@ -50,6 +51,9 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.clear()
+	if err := s.forget(); err != nil {
+		return nil, Profile{}, err
+	}
 	if strings.TrimSpace(username) == "" || password == "" {
 		return nil, Profile{}, errs.Newf(errs.InvalidArgument, "请输入账号和密码")
 	}
@@ -79,15 +83,16 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 		s.clear()
 		return nil, Profile{}, err
 	}
-	if len(targets) == 0 {
-		s.clear()
-		return nil, Profile{}, errors.New("账号没有可用的私有仓库")
-	}
-	s.workspace = Workspace{target: targets[0]}
-	s.profile = login.Profile
-	if err := s.workspace.importLegacy(targets); err != nil {
+	if err := s.bindAccount(login.Profile, targets); err != nil {
 		s.clear()
 		return nil, Profile{}, err
+	}
+	if saved := s.remembered; saved != nil && saved.origin == s.server {
+		if err := saved.store.save(s.server, s.token); err != nil {
+			_ = s.request(ctx, http.MethodPost, "/auth/logout", nil, nil)
+			s.clear()
+			return nil, Profile{}, errs.Newf(errs.IO, "无法保存本机登录凭据")
+		}
 	}
 	return targets, login.Profile, nil
 }
@@ -151,8 +156,7 @@ func (s *RemoteSession) list(ctx context.Context) ([]string, error) {
 		targets = append(targets, s.server+"/repos/"+repo.ID)
 	}
 	if s.workspace.target != "" && (len(targets) == 0 || targets[0] != s.workspace.target) {
-		s.expire()
-		return nil, errs.New(errs.RemoteLoginRequired)
+		return nil, errors.Join(s.expire(), errs.New(errs.RemoteLoginRequired))
 	}
 	s.targets = slices.Clone(targets)
 	return targets, nil
@@ -175,7 +179,7 @@ func (s *RemoteSession) openRemote(w Workspace, target string) (*repository.Remo
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.token == token {
-			s.expire()
+			_ = s.expire()
 		}
 	}
 	return store, nil
@@ -217,8 +221,7 @@ func (s *RemoteSession) readResponse(resp *http.Response, result any) error {
 		if s.token == "" {
 			return errors.New("账号或密码错误")
 		}
-		s.expire()
-		return errs.Wrap(errors.New("会话已过期，请重新登录"), errs.RemoteLoginRequired)
+		return errors.Join(s.expire(), errs.Newf(errs.RemoteLoginRequired, "会话已过期，请重新登录"))
 	case http.StatusConflict:
 		return errors.New("用户名、邮箱或手机号已被使用")
 	case http.StatusBadRequest:

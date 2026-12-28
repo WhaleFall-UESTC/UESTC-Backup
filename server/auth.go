@@ -83,7 +83,7 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
 	_, err = s.db.ExecContext(r.Context(), `WITH expired AS (DELETE FROM sessions WHERE expires_at<=now())
-		INSERT INTO sessions(token_hash,repo_id,expires_at) VALUES ($1,$2,now()+interval '8 hours')`, digest[:], repo)
+		INSERT INTO sessions(token_hash,repo_id,expires_at) VALUES ($1,$2,now()+interval '720 hours')`, digest[:], repo)
 	if err != nil {
 		http.Error(w, "session unavailable", http.StatusInternalServerError)
 		return
@@ -98,7 +98,15 @@ func (s *Store) sessionRepo(w http.ResponseWriter, r *http.Request, revoke bool)
 	var repo string
 	if ok && len(r.Header.Values("Authorization")) == 1 {
 		digest := sha256.Sum256([]byte(token))
-		query := "SELECT repo_id FROM sessions WHERE token_hash=$1 AND expires_at>now()"
+		query := `WITH renewed AS (
+			UPDATE sessions SET expires_at=now()+interval '720 hours'
+			WHERE token_hash=$1 AND expires_at>now() AND expires_at<=now()+interval '168 hours'
+			RETURNING repo_id
+		)
+		SELECT repo_id FROM renewed
+		UNION ALL
+		SELECT repo_id FROM sessions WHERE token_hash=$1 AND expires_at>now()
+			AND NOT EXISTS (SELECT 1 FROM renewed)`
 		if revoke {
 			query = "DELETE FROM sessions WHERE token_hash=$1 AND expires_at>now() RETURNING repo_id"
 		}

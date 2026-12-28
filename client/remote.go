@@ -20,8 +20,8 @@ func (a *App) LoginRemote(username, password string) RemoteReply {
 }
 
 func (a *App) GetAccount() RemoteReply {
-	profile, targets := a.remote.Account()
-	return RemoteReply{Profile: profile, Targets: targets}
+	targets, profile, err := a.remote.Resume(a.ctx)
+	return RemoteReply{Reply: reply(err), Profile: profile, Targets: targets}
 }
 
 func (a *App) UpdateProfile(p manager.Profile) RemoteReply {
