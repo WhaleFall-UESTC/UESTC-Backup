@@ -149,6 +149,15 @@ export async function loginRemote(username: string, password: string) {
   account.value = { profile: r.profile, targets: r.targets ?? [] }
 }
 
+export function guestTaskCount(): Promise<number> {
+  return app.GuestTaskCount()
+}
+
+export async function mergeGuestTasks(target: string) {
+  const r = await app.MergeGuestTasks(target)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+}
+
 export async function updateProfile(profile: Profile) {
   const session = account.value
   const r = await app.UpdateProfile(profile)
