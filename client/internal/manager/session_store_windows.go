@@ -54,6 +54,7 @@ func (windowsSessionStore) load(origin string) (string, error) {
 		}
 		return "", callErr
 	}
+	//nolint:gosec // CredFree 释放 CredReadW 分配的原始指针
 	defer func() { _, _, _ = credFree.Call(uintptr(unsafe.Pointer(cred))) }()
 	//nolint:gosec // 凭据缓冲区由 CredReadW 分配，在 CredFree 前复制
 	return string(unsafe.Slice(cred.blob, cred.size)), nil
@@ -73,6 +74,7 @@ func (windowsSessionStore) save(origin, token string) error {
 		//nolint:gosec // CredWriteW 使用该指针和 size 读取令牌字节
 		blob: unsafe.SliceData(blob), persist: credPersistLocalMachine,
 	}
+	//nolint:gosec // CredWriteW 接收 CREDENTIALW 的地址
 	ok, _, callErr := credWrite.Call(uintptr(unsafe.Pointer(&cred)), 0)
 	if ok == 0 {
 		return callErr
@@ -85,6 +87,7 @@ func (windowsSessionStore) remove(origin string) error {
 	if err != nil {
 		return err
 	}
+	//nolint:gosec // CredDeleteW 接收以 NUL 结尾的 UTF-16 地址
 	ok, _, callErr := credDelete.Call(uintptr(unsafe.Pointer(target)), credTypeGeneric, 0)
 	if ok == 0 && callErr != windows.ERROR_NOT_FOUND {
 		return callErr
