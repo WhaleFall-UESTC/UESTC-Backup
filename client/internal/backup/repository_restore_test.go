@@ -221,7 +221,7 @@ func TestRepositoryRestoreOnlySelectedPaths(t *testing.T) {
 					restored = p
 				},
 			}
-			dst := t.TempDir()
+			dst := filepath.Join(t.TempDir(), "missing", "restore")
 			result, err := RestoreRepository(context.Background(), local, ids[tc.version], dst, opts)
 			if err != nil {
 				t.Fatalf("RestoreRepository(only %v) error = %v", tc.only, err)
