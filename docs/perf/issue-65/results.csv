@@ -1,0 +1,6 @@
+operation,version,seconds,skipped,new_blocks,block_bytes,manifest_payload_bytes,version_record_bytes,network
+initial,fdea1ad9e9d56f44623d48dbf650a909,292.712158900,0,12310,3211484074,10233008,14468904,N/A
+unchanged,73f94539e5085bd87e5017eacd7b5ace,33.796777500,0,0,0,10233008,14468903,N/A
+small_edits,344a3a077ebefc3fea836b47c776cf9f,23.214712100,0,2,62165,10233018,14468983,N/A
+large_edit,8f344febd170c73ed0dc9e6c42426b24,23.101820300,0,1,4194339,10233019,14468986,N/A
+restore_S3,fdea1ad9e9d56f44623d48dbf650a909,17.051154700,,,,,,N/A
