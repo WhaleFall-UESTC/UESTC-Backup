@@ -60,6 +60,8 @@ export function PreviewBackup(arg1:string,arg2:backup.Filter):Promise<main.Filte
 
 export function PreviewRetention(arg1:string,arg2:repository.Retention):Promise<main.RepositoryReply>;
 
+export function RecreateLocalRepository(arg1:string,arg2:string,arg3:string,arg4:boolean):Promise<main.JobReply>;
+
 export function RegisterRemote(arg1:string,arg2:string,arg3:string,arg4:string):Promise<main.Reply>;
 
 export function RevokeScheduleCredential(arg1:string):Promise<main.Reply>;

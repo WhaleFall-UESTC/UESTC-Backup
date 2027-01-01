@@ -15,6 +15,7 @@ export const ErrCode = {
   PartialBackup: 9,
   JobBusy: 10,
   RemoteLoginRequired: 11,
+  LocalRepositoryMissing: 12,
 } as const
 
 export type Task = tasks.Task
@@ -37,8 +38,8 @@ export interface AppInfo {
   os: string
   arch: string
   config_dir: string
-}
   home_dir: string
+}
 
 export interface ArchiveInfo {
   encrypted: boolean
@@ -194,6 +195,12 @@ export async function startBackup(task: Task, password: string, saveCredential: 
   const r = saveCredential
     ? await app.StartBackupWithScheduleCredential(task.id, password)
     : await app.StartBackup(task.name, password)
+  if (r.code !== 0) throw new ApiError(r.code, r.message)
+  return r.job_id ?? ''
+}
+
+export async function recreateLocalRepository(task: Task, password: string, saveCredential: boolean): Promise<string> {
+  const r = await app.RecreateLocalRepository(task.id, task.destination, password, saveCredential)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
   return r.job_id ?? ''
 }

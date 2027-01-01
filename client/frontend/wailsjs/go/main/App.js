@@ -110,6 +110,10 @@ export function PreviewRetention(arg1, arg2) {
   return window['go']['main']['App']['PreviewRetention'](arg1, arg2);
 }
 
+export function RecreateLocalRepository(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['RecreateLocalRepository'](arg1, arg2, arg3, arg4);
+}
+
 export function RegisterRemote(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['RegisterRemote'](arg1, arg2, arg3, arg4);
 }

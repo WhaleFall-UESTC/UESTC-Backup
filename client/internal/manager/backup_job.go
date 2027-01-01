@@ -27,10 +27,11 @@ func (s *RemoteSession) StartBackup(name, password string) (string, error) {
 
 // backupRun 是一次备份的来源信息。trigger 为 scheduled 或 realtime 时仓库必须已存在，准备失败也留一条运行记录；空的是手动
 type backupRun struct {
-	workspace Workspace
-	trigger   string
-	claim     func() error
-	onResult  func(tasks.Task, error, *Result)
+	workspace     Workspace
+	recreateLocal bool
+	trigger       string
+	claim         func() error
+	onResult      func(tasks.Task, error, *Result)
 }
 
 func (s *RemoteSession) startBackupByName(name, password string, run backupRun) (string, error) {
@@ -55,7 +56,7 @@ func (s *RemoteSession) startTaskBackup(t tasks.Task, password string, run backu
 		return rejectBackup(spec, errs.Newf(errs.InvalidArgument, "task %q: unknown algorithm %q", t.Name, t.Algorithm))
 	}
 	if t.TargetKind == tasks.TargetLocal || t.TargetKind == tasks.TargetRemote {
-		return s.startRepositoryBackup(t, algo, password, spec, run.onResult)
+		return s.startRepositoryBackup(t, algo, password, spec, run)
 	}
 	if _, _, err := SplitArchivePath(t.Destination); err != nil {
 		return rejectBackup(spec, err)

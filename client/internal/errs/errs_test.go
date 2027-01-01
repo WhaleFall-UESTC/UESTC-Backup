@@ -17,6 +17,9 @@ func TestCodesAreExitCodes(t *testing.T) {
 		{TargetNotEmpty, 7},
 		{WrongPassword, 8},
 		{PartialBackup, 9},
+		{JobBusy, 10},
+		{RemoteLoginRequired, 11},
+		{LocalRepositoryMissing, 12},
 	}
 	for _, tc := range tests {
 		if int(tc.code) != tc.want {

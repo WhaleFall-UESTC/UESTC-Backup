@@ -42,17 +42,35 @@ func InitLocal(dir string) (*Local, error) {
 		}
 		return existing, err
 	}
-	f, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if errors.Is(err, fs.ErrExist) {
+	if err := createLocalMarker(marker); errors.Is(err, fs.ErrExist) {
 		return OpenLocal(local.path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := f.Close(); err != nil {
+	} else if err != nil {
 		return nil, err
 	}
 	return local, nil
+}
+
+// CreateLocal 仅在目标目录不存在时创建仓库
+func CreateLocal(dir string) (*Local, error) {
+	path, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		return nil, err
+	}
+	if err := createLocalMarker(filepath.Join(path, localMarker)); err != nil {
+		return nil, err
+	}
+	return &Local{path: path}, nil
+}
+
+func createLocalMarker(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // OpenLocal 只读检查现有目录的仓库标记
