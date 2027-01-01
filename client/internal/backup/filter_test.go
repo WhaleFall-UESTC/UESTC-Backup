@@ -75,3 +75,28 @@ func TestFilterRejectsInvalidPattern(t *testing.T) {
 		t.Fatal("ScanFiltered(invalid pattern) = nil error")
 	}
 }
+
+// Excluded 按目录、路径和文件名三种规则判断，文件在排除目录里也算排除
+func TestFilterExcluded(t *testing.T) {
+	f := Filter{ExcludeDirs: []string{"node_modules", "logs/old"}, ExcludeFiles: []string{"*.tmp"}, ExcludePaths: []string{"secret.txt"}}
+	for _, tc := range []struct {
+		name string
+		dir  bool
+		want bool
+	}{
+		{"node_modules", true, true},
+		{"src/node_modules", true, true},
+		{"src/node_modules/x.js", false, true},
+		{"logs/old", true, true},
+		{"logs/new", true, false},
+		{"a/b.tmp", false, true},
+		{"a/b.js", false, false},
+		{"secret.txt", false, true},
+		{"src/secret.txt", false, false},
+		{"a/secret.txt", true, false},
+	} {
+		if got := f.Excluded(tc.name, tc.dir); got != tc.want {
+			t.Errorf("Excluded(%q, %v) = %v, want %v", tc.name, tc.dir, got, tc.want)
+		}
+	}
+}
