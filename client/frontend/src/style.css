@@ -1340,15 +1340,6 @@ td:last-child {
   outline-offset: 1px;
 }
 
-.segmented.pill {
-  border-radius: 8px;
-}
-
-.segmented.pill button,
-.segmented.pill label {
-  border-radius: 6px;
-}
-
 /* 步骤条。编辑页和还原流程都拿它当页签，点得动 */
 .stepper {
   display: flex;

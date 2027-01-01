@@ -335,9 +335,9 @@ onMounted(async () => {
               <span v-show="errors.name" id="ed-name-error" class="field-error" role="alert">{{ errors.name }}</span>
             </div>
           </div>
-          <div class="form-row">
+          <div class="form-row algo-row">
             <span class="form-label">压缩算法</span>
-            <div class="segmented pill">
+            <div class="segmented">
               <label><input v-model="algo" type="radio" value="none" />不压缩</label>
               <label><input v-model="algo" type="radio" value="lz77" />LZ77</label>
               <label><input v-model="algo" type="radio" value="huffman" />Huffman</label>
@@ -470,5 +470,12 @@ onMounted(async () => {
 <style scoped>
 .retention-options {
   margin-top: 12px;
+}
+/* 分段控件比输入框矮，标签跟着它居中 */
+.algo-row {
+  align-items: center;
+}
+.algo-row > .form-label {
+  padding-top: 0;
 }
 </style>
