@@ -16,7 +16,7 @@ import DeleteVersionDialog from '../components/DeleteVersionDialog.vue'
 import { closeModal, modalBusy, openModal } from '../store/modal'
 
 const {
-  view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
+  view, step, steps, stepIndex, archive, repository, originalSource, destination, versionID, versions, verifyStatus,
   loading: processing, password, passwordError, records, treeError, where, target, targetError, conflict,
   remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
   displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
@@ -94,7 +94,7 @@ function openTask(task: Task) {
     return
   }
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
-  else void openRepository(task.destination, kind === 'remote_repository')
+  else void openRepository(task.destination, kind === 'remote_repository', task.source)
 }
 
 async function chooseSource(kind: 'archive' | 'repository') {
@@ -288,7 +288,7 @@ onMounted(() => {
         <div class="card panel">
           <div class="panel-title">还原到哪里？</div>
           <div class="choice-stack">
-            <label v-if="archive?.source" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span>{{ archive.source }}</span></span></label>
+            <label v-if="originalSource" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span>{{ originalSource }}</span></span></label>
             <label class="opt"><input v-model="where" type="radio" value="other" /><span class="opt-text"><strong>另选目录</strong><span>还原到别的文件夹，原目录不动。</span></span></label>
           </div>
           <div v-if="where === 'other'" class="field">
@@ -320,7 +320,7 @@ onMounted(() => {
         <template v-if="running">
           <div class="result-head">
             <span class="result-badge run"><span class="spinner"></span></span>
-            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</p></div>
+            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="destination">{{ destination }}</p></div>
           </div>
           <div class="result-stats">
             <p><span class="label">当前步骤</span><span class="value">{{ starting ? (verifying ? '正在准备校验…' : '正在准备还原…') : displayJob?.phase ? phaseLine(displayJob) : '正在校验备份…' }}</span></p>
@@ -339,7 +339,7 @@ onMounted(() => {
             <div class="result-stats">
               <p><span class="label">还原了</span><span class="value">{{ result.files }} 个文件，{{ fmtSize(result.bytes) }}</span></p>
               <p><span class="label">用时</span><span class="value">{{ fmtDur(result.duration / 1e9) }}</span></p>
-              <p><span class="label">还原到</span><span class="value path" :title="where === 'original' ? archive?.source : target">{{ where === 'original' ? archive?.source : target }}</span></p>
+              <p><span class="label">还原到</span><span class="value path" :title="destination">{{ destination }}</span></p>
             </div>
             <dl v-if="result.skipped || result.renamed || unsupported.length" class="result-list">
               <div v-if="result.skipped"><dt>跳过 {{ result.skipped }} 个</dt><dd>目标里已有的文件没有改动。</dd></div>
