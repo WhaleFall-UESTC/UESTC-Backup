@@ -10,7 +10,7 @@ import (
 	"client/internal/tasks"
 )
 
-// Scheduler 在应用会话内运行当前工作区的增量计划
+// Scheduler 在应用会话内运行当前工作区的定时计划和实时监视
 type Scheduler struct {
 	remote *RemoteSession
 	now    func() time.Time
@@ -18,6 +18,12 @@ type Scheduler struct {
 	// 与会话内存口令共用 remote.mu
 	credentials scheduleCredentials
 	rejected    map[string]bool
+
+	// 实时监视只由调度循环读写：source 在 Run 里建立和关闭，事件也在循环里收集
+	source  watchSource
+	watches map[string]*realtimeWatch
+	pending map[string]realtimeChange
+	refs    map[string]int
 }
 
 type scheduledTarget struct {
@@ -48,16 +54,17 @@ func (s *RemoteSession) matchesSchedule(session scheduleSession) bool {
 
 // NewScheduler 为已授权的计划接入系统凭据管理器
 func NewScheduler(remote *RemoteSession) *Scheduler {
-	return &Scheduler{remote: remote, now: time.Now, credentials: newScheduleCredentials(), rejected: make(map[string]bool)}
+	return &Scheduler{remote: remote, now: time.Now, credentials: newScheduleCredentials(), rejected: make(map[string]bool),
+		watches: map[string]*realtimeWatch{}, pending: map[string]realtimeChange{}, refs: map[string]int{}}
 }
 
-// Locked 报告启用计划的任务是否仍需仓库口令
+// Locked 报告开了定时或实时的任务是否仍需仓库口令
 func (s *Scheduler) Locked(t tasks.Task) bool {
 	locked, _ := s.CredentialStatus(s.remote.Workspace(), t)
 	return locked
 }
 
-// StartBackup 手动执行任务，成功后解锁该任务在本次会话内的定时备份
+// StartBackup 手动执行任务，成功后解锁该任务在本次会话内的定时和实时备份
 func (s *Scheduler) StartBackup(name, password string) (string, error) {
 	session := s.remote.scheduleSession()
 	return s.remote.startBackupByName(name, password, s.manualRun(session, password, false))
@@ -73,15 +80,26 @@ func (s *Scheduler) manualRun(session scheduleSession, password string, save boo
 			return nil
 		},
 		onResult: func(t tasks.Task, err error, result *Result) {
-			if t.Schedule != nil && err == nil {
+			if automated(t) && err == nil {
 				s.rememberPassword(session, t, password, save, result)
 			}
 		},
 	}
 }
 
-// Run 在退出前检查到期计划，配置错误在变化时报告一次
+// Run 在退出前每秒检查到期计划和实时变化，配置错误在变化时报告一次。监视器随循环建立和关闭
 func (s *Scheduler) Run(ctx context.Context, report func(Workspace, error)) {
+	source, err := newWatchSource()
+	if err != nil {
+		report(s.remote.Workspace(), errs.Wrap(err, errs.IO))
+	} else {
+		s.source = source
+		defer func() {
+			s.source = nil
+			s.resetWatches()
+			_ = source.Close()
+		}()
+	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	var lastError string
@@ -101,15 +119,17 @@ func (s *Scheduler) Run(ctx context.Context, report func(Workspace, error)) {
 	}
 }
 
+// runDue 先核对监视并收集事件，再启动到期的定时备份，最后才是实时备份；闸门一次只放一个作业，定时优先
 func (s *Scheduler) runDue(session scheduleSession) error {
-	if HasRunning() {
-		return nil
-	}
 	list, err := session.workspace.ListTasks()
 	if err != nil {
 		return err
 	}
 	now := s.now()
+	watchErr := errors.Join(s.syncWatches(list, now), s.collectEvents(now))
+	if HasRunning() {
+		return watchErr
+	}
 	for _, t := range list {
 		if t.Schedule == nil || t.TargetKind == tasks.TargetArchive {
 			continue
@@ -124,7 +144,7 @@ func (s *Scheduler) runDue(session scheduleSession) error {
 		}
 		_, err := s.remote.startTaskBackup(t, password, backupRun{
 			workspace: session.workspace,
-			scheduled: true,
+			trigger:   "scheduled",
 			claim: func() error {
 				r := s.remote
 				r.mu.Lock()
@@ -137,28 +157,46 @@ func (s *Scheduler) runDue(session scheduleSession) error {
 				}
 				return session.workspace.claimSchedule(t, now, due)
 			},
-			onResult: func(t tasks.Task, err error, _ *Result) {
-				if !errors.Is(err, errs.ErrWrongPassword) {
-					return
-				}
-				r := s.remote
-				r.mu.Lock()
-				defer r.mu.Unlock()
-				if r.matchesSchedule(session) {
-					_ = s.forgetPasswordLocked(session.workspace, t, saved)
-				}
-			},
+			onResult: s.wrongPassword(session, saved),
 		})
 		if errors.Is(err, errs.ErrJobBusy) {
-			return nil
+			return watchErr
 		}
-		return err
+		return errors.Join(watchErr, err)
 	}
-	return nil
+	return errors.Join(watchErr, s.fireRealtime(session, list, now))
 }
 
-// 打开远端仓库时不能持有任务锁。领用计划前重新核对，避免覆盖期间的编辑或删除
+// wrongPassword 在仓库拒绝口令后丢掉这次用的已保存口令，任务回到待解锁
+func (s *Scheduler) wrongPassword(session scheduleSession, saved bool) func(tasks.Task, error, *Result) {
+	return func(t tasks.Task, err error, _ *Result) {
+		if !errors.Is(err, errs.ErrWrongPassword) {
+			return
+		}
+		r := s.remote
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.matchesSchedule(session) {
+			_ = s.forgetPasswordLocked(session.workspace, t, saved)
+		}
+	}
+}
+
+// claimSchedule 领用到期的计划：写回下一次触发时间，不改变节奏
 func (w Workspace) claimSchedule(t tasks.Task, now, due time.Time) error {
+	period := t.Schedule.Period()
+	return w.claimTask(t, func(current *tasks.Task) {
+		current.Schedule.NextRun = now.Add(period - now.Sub(due)%period).UnixMilli()
+	})
+}
+
+// claimRealtime 只核对任务没变，不动定时的 NextRun
+func (w Workspace) claimRealtime(t tasks.Task) error {
+	return w.claimTask(t, nil)
+}
+
+// 领用前重新读任务文件，任务被删或改过就放弃这次启动；alter 不为 nil 时改完写回。打开远端仓库时不能持有任务锁
+func (w Workspace) claimTask(t tasks.Task, alter func(*tasks.Task)) error {
 	tasksMu.Lock()
 	defer tasksMu.Unlock()
 	path, err := w.TasksPath()
@@ -173,8 +211,9 @@ func (w Workspace) claimSchedule(t tasks.Task, now, due time.Time) error {
 	if i < 0 || !reflect.DeepEqual(list[i], t) {
 		return errs.ErrJobBusy
 	}
-	period := t.Schedule.Period()
-	next := now.Add(period - now.Sub(due)%period)
-	list[i].Schedule.NextRun = next.UnixMilli()
+	if alter == nil {
+		return nil
+	}
+	alter(&list[i])
 	return saveTasks(path, list)
 }

@@ -22,7 +22,8 @@ function apply(s: Snapshot, owner = '') {
   }
   if (currentJob.value?.id === s.id) currentJob.value = null
   lastJob.value = s
-  if (s.kind === 'backup' && tasks.value.some((t) => t.id === s.task_id && t.schedule)) {
+  // 手动备份成功会把任务从待解锁变成已授权或监视中，卡片上的状态要跟着刷新
+  if (s.kind === 'backup' && tasks.value.some((t) => t.id === s.task_id && (t.schedule || t.realtime))) {
     loadTasks().catch((e) => notify('warn', '计划状态读不出来', e instanceof Error ? e.message : String(e)))
   }
   recordFinished(s)
@@ -88,7 +89,7 @@ export function initJobs() {
   if (inited) return
   inited = true
   EventsOn('schedule:error', (message: string, owner: string) => {
-    if (owner === activeTarget.value) notify('fail', '定时备份无法运行', message)
+    if (owner === activeTarget.value) notify('fail', '自动备份无法运行', message)
   })
   EventsOn('job:progress', apply)
   EventsOn('job:finished', apply)

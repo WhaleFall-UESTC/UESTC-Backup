@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { canSaveScheduleCredential, loadTasks, scheduleStatus, taskByName, tasks } from '../store/tasks'
+import { hasCredential, loadTasks, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
@@ -11,6 +11,7 @@ import { displayPath, retentionPolicy, targetKind, targetLabels, type TargetKind
 import { tasks as taskModels } from '../../wailsjs/go/models'
 import RemoteTarget from '../components/RemoteTarget.vue'
 import RetentionOptions from '../components/RetentionOptions.vue'
+import AutoRunOptions from '../components/AutoRunOptions.vue'
 
 const tabs = [
   { key: 'basic', label: '基本' },
@@ -34,6 +35,7 @@ const destDir = ref('')
 const destFile = ref('')
 const kind = ref<TargetKind>('archive')
 const interval = ref('')
+const realtime = ref(false)
 const localDir = ref('')
 const remoteTarget = ref('')
 const mode = ref('all')
@@ -49,13 +51,13 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
-const savedSchedule = computed(() => {
+// 口令跟着任务的目标走，已保存的任务和草稿指向同一个目标时，它的口令沿用得到
+const sameTarget = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
-  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
-    return task
-  }
-  return null
+  return task && task.target_kind === kind.value && task.destination === dest.value ? task : null
 })
+const savedSchedule = computed(() => (sameTarget.value?.schedule?.interval === interval.value ? sameTarget.value : null))
+const credentialReady = computed(() => !!sameTarget.value && hasCredential(sameTarget.value))
 
 const archive = ref('')
 const pathError = ref('')
@@ -183,6 +185,7 @@ async function save() {
     encrypted: encrypted.value,
     retention: retention.value,
     schedule: kind.value !== 'archive' && interval.value ? { interval: interval.value } : undefined,
+    realtime: realtime.value,
     filter: editing.value?.filter,
   })
   try {
@@ -262,6 +265,7 @@ onMounted(async () => {
   source.value = t.source
   kind.value = targetKind(t)
   interval.value = t.schedule?.interval ?? ''
+  realtime.value = !!t.realtime
   mode.value = t.retention?.mode || 'all'
   amount.value = t.retention?.value || ''
   if (kind.value === 'local_repository') {
@@ -431,27 +435,15 @@ onMounted(async () => {
 
       <section v-show="tab.key === 'schedule'" class="editor-body">
         <h2 class="page-title">计划</h2>
-        <div class="card panel">
-          <div class="panel-title">自动运行</div>
-          <p v-if="kind === 'archive'" class="hint">定时备份仅适用于增量仓库。</p>
-          <div v-else class="form-row schedule-row">
-            <label for="ed-interval">备份周期</label>
-            <div class="field">
-              <select id="ed-interval" v-model="interval" class="select">
-                <option value="">停用</option>
-                <option value="hour">每小时</option>
-                <option value="day">每天</option>
-                <option value="week">每周</option>
-              </select>
-              <template v-if="interval">
-                <span class="hint">应用打开时才会执行。</span>
-                <span v-if="savedSchedule" class="hint">下次定时备份 {{ scheduleStatus(savedSchedule) }}</span>
-                <span v-if="canSaveScheduleCredential" class="hint">手动备份成功后，口令将保存到 Windows 凭据管理器，供定时备份使用。</span>
-                <span v-else class="hint">每次打开应用后需先手动备份一次。</span>
-              </template>
-            </div>
-          </div>
-        </div>
+        <AutoRunOptions
+          v-model:interval="interval"
+          v-model:realtime="realtime"
+          :kind="kind"
+          :encrypted="encrypted"
+          :count-retention="mode === 'count'"
+          :saved="savedSchedule"
+          :unlocked="credentialReady"
+        />
       </section>
 
       <section v-show="tab.key === 'options'" class="editor-body">
@@ -477,17 +469,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.schedule-row,
 .retention-options {
   margin-top: 12px;
-}
-.schedule-row > label {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  padding-top: 0;
-}
-.schedule-row > .field {
-  margin-top: 0;
 }
 </style>

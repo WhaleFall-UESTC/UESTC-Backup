@@ -133,15 +133,38 @@ func ScanFiltered(root string, f Filter) ([]Entry, []string, []Skip, error) {
 	return selected, excluded, skips, nil
 }
 
-func (f Filter) excludeName(name string, isDir bool) bool {
+// Excluded 报告相对路径或它所在的任一目录是否命中排除规则：目录看路径和目录名，文件看路径和文件名。
+// 实时监视用它跳过被排除的目录和事件；扫描时排除的目录整棵剪掉，不会走到这里
+func (f Filter) Excluded(name string, isDir bool) bool {
+	if f.excludedName(name, isDir) {
+		return true
+	}
+	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+		if f.excludedName(parent, true) {
+			return true
+		}
+	}
+	return false
+}
+
+func (f Filter) excludedName(name string, isDir bool) bool {
 	if fullMatches(f.ExcludePaths, name) {
 		return true
 	}
 	if isDir {
 		return matches(f.ExcludeDirs, name)
 	}
+	return matches(f.ExcludeFiles, path.Base(name))
+}
+
+func (f Filter) excludeName(name string, isDir bool) bool {
+	if f.excludedName(name, isDir) {
+		return true
+	}
+	if isDir {
+		return false
+	}
 	return !f.inDirectory(path.Dir(name)) || !f.includedPath(name) ||
-		matches(f.ExcludeFiles, path.Base(name)) ||
 		(len(f.IncludeFiles) != 0 && !matches(f.IncludeFiles, path.Base(name)))
 }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Task, Snapshot } from '../api'
-import { lastRunForTask, scheduleStatus, type TaskRun } from '../store/tasks'
+import { isLocked, lastRunForTask, realtimeStatus, scheduleStatus, unlockHint, type TaskRun } from '../store/tasks'
 import { currentJob } from '../store/jobs'
 import { rel, fmtDur, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
@@ -65,7 +65,8 @@ const rows = computed<Row[]>(() =>
           <td>
             <div class="cell-main">{{ r.task.name }}</div>
             <span class="cell-sub">{{ r.sub }}</span>
-            <div v-if="r.task.schedule" class="cell-sub">下次定时备份 {{ scheduleStatus(r.task) }}</div>
+            <div v-if="r.task.schedule" class="cell-sub">下次定时备份 <svg v-if="isLocked(r.task)" class="ico sm warn" role="img" :aria-label="unlockHint" :title="unlockHint"><use href="#i-alert-triangle" /></svg>{{ scheduleStatus(r.task) }}</div>
+            <div v-if="r.task.realtime" class="cell-sub">实时备份 <svg v-if="isLocked(r.task)" class="ico sm warn" role="img" :aria-label="unlockHint" :title="unlockHint"><use href="#i-alert-triangle" /></svg>{{ realtimeStatus(r.task) }}</div>
           </td>
           <td v-if="r.running">
             <div class="row-progress">
