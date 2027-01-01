@@ -59,7 +59,8 @@ test('任务卡片的源和归档路径都是可打开按钮', async () => {
 
 test('任务类型排在自动备份和加密标签前', async () => {
   const kinds = ['archive', 'local_repository', 'remote_repository']
-  const labels = ['dbkp', '#i-folder', '远端仓库']
+  const icons = ['#i-archive', '#i-folder', '#i-database']
+  const names = ['单文件归档', '本地仓库', '远端仓库']
   const intervals = ['hour', 'day', 'week']
   const periods = ['1 小时', '1 天', '1 周']
   for (const [index, target_kind] of kinds.entries()) {
@@ -73,8 +74,8 @@ test('任务类型排在自动备份和加密标签前', async () => {
         }))
         const heading = html.match(/<h3 class="task-name">([^]*?)<\/h3>/)?.[1] ?? ''
         const badges = [...heading.matchAll(/<span class="tag">([^]*?)<\/span>/g)].map((match) => match[1])
-        assert.ok(badges[0]?.includes(labels[index]), heading)
-        if (index === 1) assert.match(badges[0], /aria-label="本地仓库"><title>本地仓库<\/title>/)
+        assert.ok(badges[0]?.includes(icons[index]), heading)
+        assert.match(badges[0], new RegExp(`aria-label="${names[index]}"><title>${names[index]}</title>`))
         assert.equal(badges.length, 1 + Number(scheduled) + 2 * Number(realtime))
         if (scheduled) {
           assert.match(badges[1], /aria-label="定时备份"><title>定时备份<\/title>.*#i-clock/s)

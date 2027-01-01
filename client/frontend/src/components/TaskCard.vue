@@ -12,6 +12,7 @@ const props = defineProps<{ task: Task }>()
 defineEmits<{ backup: []; cancel: []; edit: []; more: [] }>()
 
 const periods: Record<string, string> = { hour: '1 小时', day: '1 天', week: '1 周' }
+const kindIcons = { archive: '#i-archive', local_repository: '#i-folder', remote_repository: '#i-database' }
 const kind = computed(() => targetKind(props.task))
 const run = computed(() => lastRunForTask(props.task))
 
@@ -31,8 +32,7 @@ const pct = computed(() => {
       <h3 class="task-name">
         {{ task.name }}
         <span class="tag">
-          <svg v-if="kind === 'local_repository'" class="ico sm" role="img" aria-label="本地仓库"><title>本地仓库</title><use href="#i-folder" /></svg>
-          <template v-else>{{ kind === 'archive' ? 'dbkp' : targetLabels[kind] }}</template>
+          <svg class="ico sm" role="img" :aria-label="targetLabels[kind]"><title>{{ targetLabels[kind] }}</title><use :href="kindIcons[kind]" /></svg>
         </span>
         <span v-if="task.schedule" class="tag"><svg class="ico sm" role="img" aria-label="定时备份"><title>定时备份</title><use href="#i-clock" /></svg>{{ periods[task.schedule.interval] }}</span>
         <span v-if="task.realtime" class="tag"><svg class="ico sm" role="img" aria-label="实时备份"><title>实时备份</title><use href="#i-zap" /></svg></span>
