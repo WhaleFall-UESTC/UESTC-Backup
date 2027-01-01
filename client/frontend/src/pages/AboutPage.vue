@@ -44,7 +44,7 @@ onMounted(() => {
     </div>
 
     <div v-if="tab === 'general'" class="about-pane">
-      <div class="about-head"><h3>UESTC-Backup</h3><span class="pill">{{ version }}</span></div>
+      <div class="about-head"><h3>Packup</h3><span class="pill">{{ version }}</span></div>
       <div class="about-body">
         <p class="muted">软件开发系统综合实验期末大作业</p>
       </div>
