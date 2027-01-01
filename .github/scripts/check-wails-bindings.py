@@ -7,11 +7,11 @@ import tempfile
 
 
 def binding_files(directory):
+    # Lines are compared as written: the generator emits a tab on blank lines,
+    # and tolerating that difference leaves the committed file unlike what
+    # regeneration writes, so every checkout is dirty after `wails dev`.
     return {
-        path.relative_to(directory).as_posix(): [
-            line.rstrip(" \t\n") + "\n"
-            for line in path.read_text(encoding="utf-8").splitlines(keepends=True)
-        ]
+        path.relative_to(directory).as_posix(): path.read_text(encoding="utf-8").splitlines(keepends=True)
         for path in directory.rglob("*")
         if path.is_file()
     }
