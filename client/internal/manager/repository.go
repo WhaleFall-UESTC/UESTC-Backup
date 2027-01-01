@@ -28,7 +28,7 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 	return start(spec, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
 		var last backup.Progress
 		excluded, skips, err := backup.PackRepository(ctx, store, t.Source, t.Filter, backup.PackOptions{
-			Algorithm: algo, Password: password, RequireExistingRepository: spec.trigger == "scheduled", Progress: func(p backup.Progress) {
+			Algorithm: algo, Password: password, RequireExistingRepository: spec.trigger != "manual", Progress: func(p backup.Progress) {
 				last = p
 				emit(p)
 			}})

@@ -86,7 +86,7 @@ func (w Workspace) saveTask(name string, t tasks.Task, discard func(tasks.Task) 
 			return nil, err
 		}
 		current := updated[previous]
-		if old.Schedule != nil && (current.Schedule == nil || targetForSchedule(current) != targetForSchedule(old)) {
+		if automated(old) && (!automated(current) || targetForSchedule(current) != targetForSchedule(old)) {
 			return updated, discard(old)
 		}
 		return updated, nil
@@ -121,7 +121,7 @@ func (w Workspace) deleteTask(name string, removeArchive bool, discard func(task
 	if removeArchive && list[i].TargetKind != tasks.TargetArchive {
 		return errs.Newf(errs.InvalidArgument, "只能随单文件任务删除归档")
 	}
-	if discard != nil && list[i].Schedule != nil {
+	if discard != nil && automated(list[i]) {
 		if err := discard(list[i]); err != nil {
 			return err
 		}

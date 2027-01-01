@@ -22,13 +22,23 @@ func credentialKey(w Workspace, t tasks.Task) string {
 	return fmt.Sprintf("UESTC-Backup/schedule/%x", sum)
 }
 
+// automated 报告任务开了定时或实时，两者的口令授权共用一套
+func automated(t tasks.Task) bool {
+	return t.Schedule != nil || t.Realtime
+}
+
+// needsPassword 报告任务跑起来要不要口令：仓库和加密归档要，明文归档不要
+func needsPassword(t tasks.Task) bool {
+	return t.TargetKind != tasks.TargetArchive || t.Encrypted
+}
+
 func scheduledTask(list []tasks.Task, id string) (tasks.Task, error) {
 	for _, t := range list {
-		if t.ID == id && t.Schedule != nil {
+		if t.ID == id && automated(t) {
 			return t, nil
 		}
 	}
-	return tasks.Task{}, errs.Newf(errs.InvalidArgument, "任务不存在或未启用定时备份")
+	return tasks.Task{}, errs.Newf(errs.InvalidArgument, "任务不存在或未启用定时或实时备份")
 }
 
 func (s *Scheduler) schedulePassword(t tasks.Task, session scheduleSession) (password string, saved bool) {
@@ -54,9 +64,9 @@ func (s *Scheduler) passwordLocked(w Workspace, t tasks.Task) (password string, 
 	return s.remote.passwords[targetForSchedule(t)], false
 }
 
-// CredentialStatus 返回计划是否待解锁，以及是否存在可用的已保存口令
+// CredentialStatus 返回开了定时或实时的任务是否待解锁，以及是否存在可用的已保存口令；不需要口令的任务从不待解锁
 func (s *Scheduler) CredentialStatus(w Workspace, t tasks.Task) (locked, saved bool) {
-	if t.Schedule == nil {
+	if !automated(t) || !needsPassword(t) {
 		return false, false
 	}
 	r := s.remote
@@ -72,7 +82,7 @@ func (s *Scheduler) CredentialStatus(w Workspace, t tasks.Task) (locked, saved b
 // StartBackupWithCredential 在手动备份成功后保存用户授权的口令
 func (s *Scheduler) StartBackupWithCredential(id, password string) (string, error) {
 	if s.credentials == nil {
-		return "", errs.Newf(errs.InvalidArgument, "当前系统不支持保存定时备份口令")
+		return "", errs.Newf(errs.InvalidArgument, "当前系统不支持保存自动备份口令")
 	}
 	session := s.remote.scheduleSession()
 	list, err := session.workspace.ListTasks()
@@ -87,6 +97,9 @@ func (s *Scheduler) StartBackupWithCredential(id, password string) (string, erro
 }
 
 func (s *Scheduler) rememberPassword(session scheduleSession, t tasks.Task, password string, save bool, result *Result) {
+	if !needsPassword(t) {
+		return
+	}
 	r := s.remote
 	r.mu.Lock()
 	defer r.mu.Unlock()

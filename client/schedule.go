@@ -33,7 +33,7 @@ func (a *App) stopScheduler() {
 	}
 }
 
-// TasksReply 是任务列表的返回值
+// TasksReply 是任务列表的返回值。LockedSchedules 和 SavedSchedules 按任务 ID 列出待解锁和已保存口令的任务，开了实时没开定时的也算在里面
 type TasksReply struct {
 	Reply
 	Tasks                     []tasks.Task `json:"tasks"`
@@ -69,7 +69,7 @@ func (a *App) ListTasks() TasksReply {
 	return result
 }
 
-// StartBackupWithScheduleCredential 在备份成功后保存定时备份口令
+// StartBackupWithScheduleCredential 在手动备份成功后保存口令，供定时和实时备份使用
 func (a *App) StartBackupWithScheduleCredential(id, password string) JobReply {
 	if a.scheduler == nil {
 		return startJob("", errs.ErrInvalidArgument)
@@ -77,7 +77,7 @@ func (a *App) StartBackupWithScheduleCredential(id, password string) JobReply {
 	return startJob(a.scheduler.StartBackupWithCredential(id, password))
 }
 
-// RevokeScheduleCredential 撤销定时备份授权
+// RevokeScheduleCredential 撤销定时和实时备份的授权
 func (a *App) RevokeScheduleCredential(id string) Reply {
 	if a.scheduler == nil {
 		return reply(errs.ErrInvalidArgument)
