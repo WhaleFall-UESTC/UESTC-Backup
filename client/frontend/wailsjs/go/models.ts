@@ -1,5 +1,5 @@
 export namespace backup {
-
+	
 	export class Filter {
 	    include_dirs?: string[];
 	    exclude_dirs?: string[];
@@ -11,11 +11,11 @@ export namespace backup {
 	    max_bytes?: number;
 	    modified_from?: string;
 	    modified_to?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Filter(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.include_dirs = source["include_dirs"];
@@ -34,7 +34,7 @@ export namespace backup {
 }
 
 export namespace main {
-
+	
 	export class AppInfoReply {
 	    code: number;
 	    message?: string;
@@ -42,11 +42,11 @@ export namespace main {
 	    os: string;
 	    arch: string;
 	    config_dir: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new AppInfoReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -62,11 +62,11 @@ export namespace main {
 	    message?: string;
 	    encrypted: boolean;
 	    size: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ArchiveInfoReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -81,11 +81,11 @@ export namespace main {
 	    path: string;
 	    dir: string;
 	    file: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ArchivePathReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -100,11 +100,11 @@ export namespace main {
 	    kind: number;
 	    size: number;
 	    mod_time: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new ArchiveRecord(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
@@ -121,11 +121,11 @@ export namespace main {
 	    bytes: number;
 	    excluded: string[];
 	    skips: manager.SkipInfo[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new FilterPreviewReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -136,7 +136,7 @@ export namespace main {
 	        this.excluded = source["excluded"];
 	        this.skips = this.convertValues(source["skips"], manager.SkipInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -159,18 +159,18 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    history: manager.RunRecord[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new HistoryReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.history = this.convertValues(source["history"], manager.RunRecord);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -193,11 +193,11 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    job_id?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new JobReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -209,18 +209,18 @@ export namespace main {
 	    code: number;
 	    message?: string;
 	    records: ArchiveRecord[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RecordsReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
 	        this.message = source["message"];
 	        this.records = this.convertValues(source["records"], ArchiveRecord);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -244,11 +244,11 @@ export namespace main {
 	    message?: string;
 	    profile: manager.Profile;
 	    targets: string[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RemoteReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -256,7 +256,7 @@ export namespace main {
 	        this.profile = this.convertValues(source["profile"], manager.Profile);
 	        this.targets = source["targets"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -278,11 +278,11 @@ export namespace main {
 	export class Reply {
 	    code: number;
 	    message?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Reply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -294,11 +294,11 @@ export namespace main {
 	    message?: string;
 	    id?: string;
 	    warning?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RepositoryDeleteReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -312,11 +312,11 @@ export namespace main {
 	    message?: string;
 	    path: string;
 	    versions: repository.VersionInfo[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RepositoryReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -324,7 +324,7 @@ export namespace main {
 	        this.path = source["path"];
 	        this.versions = this.convertValues(source["versions"], repository.VersionInfo);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -349,11 +349,11 @@ export namespace main {
 	    settings: manager.Settings;
 	    tasks_path: string;
 	    history_path: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SettingsReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -362,7 +362,7 @@ export namespace main {
 	        this.tasks_path = source["tasks_path"];
 	        this.history_path = source["history_path"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -388,11 +388,11 @@ export namespace main {
 	    locked_schedules: string[];
 	    saved_schedules: string[];
 	    can_save_schedule_credential: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new TasksReply(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.code = source["code"];
@@ -402,7 +402,7 @@ export namespace main {
 	        this.saved_schedules = source["saved_schedules"];
 	        this.can_save_schedule_credential = source["can_save_schedule_credential"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -425,17 +425,17 @@ export namespace main {
 }
 
 export namespace manager {
-
+	
 	export class Profile {
 	    username: string;
 	    email: string;
 	    phone: string;
 	    avatar: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Profile(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.username = source["username"];
@@ -449,11 +449,11 @@ export namespace manager {
 	    password: string;
 	    conflict: number;
 	    only: string[];
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RepositoryRestoreOptions(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.dst = source["dst"];
@@ -465,11 +465,11 @@ export namespace manager {
 	export class SkipInfo {
 	    path: string;
 	    reason: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new SkipInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.path = source["path"];
@@ -492,11 +492,11 @@ export namespace manager {
 	    expired_versions?: number;
 	    retention_warning?: string;
 	    credential_warning?: string;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Result(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.files = source["files"];
@@ -515,7 +515,7 @@ export namespace manager {
 	        this.retention_warning = source["retention_warning"];
 	        this.credential_warning = source["credential_warning"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -551,11 +551,11 @@ export namespace manager {
 	    skips: SkipInfo[];
 	    error?: string;
 	    code: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new RunRecord(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -575,7 +575,7 @@ export namespace manager {
 	        this.error = source["error"];
 	        this.code = source["code"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -599,11 +599,11 @@ export namespace manager {
 	    restore_conflict: number;
 	    start_with_windows: boolean;
 	    minimize_to_tray: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.default_algorithm = source["default_algorithm"];
@@ -612,7 +612,7 @@ export namespace manager {
 	        this.minimize_to_tray = source["minimize_to_tray"];
 	    }
 	}
-
+	
 	export class Snapshot {
 	    id: string;
 	    kind: string;
@@ -626,11 +626,11 @@ export namespace manager {
 	    done_bytes: number;
 	    total_bytes: number;
 	    result?: Result;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Snapshot(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -646,7 +646,7 @@ export namespace manager {
 	        this.total_bytes = source["total_bytes"];
 	        this.result = this.convertValues(source["result"], Result);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -669,15 +669,15 @@ export namespace manager {
 }
 
 export namespace repository {
-
+	
 	export class Retention {
 	    mode: string;
 	    value: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Retention(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.mode = source["mode"];
@@ -688,17 +688,17 @@ export namespace repository {
 	    id: string;
 	    // Go type: time
 	    created_at: any;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new VersionInfo(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
 	        this.created_at = this.convertValues(source["created_at"], null);
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
@@ -721,15 +721,15 @@ export namespace repository {
 }
 
 export namespace tasks {
-
+	
 	export class Schedule {
 	    interval: string;
 	    next_run: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Schedule(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.interval = source["interval"];
@@ -748,11 +748,11 @@ export namespace tasks {
 	    filter?: backup.Filter;
 	    schedule?: Schedule;
 	    realtime?: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.id = source["id"];
@@ -767,7 +767,7 @@ export namespace tasks {
 	        this.schedule = this.convertValues(source["schedule"], Schedule);
 	        this.realtime = source["realtime"];
 	    }
-
+	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
 		    if (!a) {
 		        return a;
