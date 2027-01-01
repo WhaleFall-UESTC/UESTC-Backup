@@ -23,11 +23,10 @@ watch([() => account.value?.targets, () => props.fixed], ([targets, fixed]) => {
 <template>
   <div class="form" @keydown.enter.stop>
     <div v-if="!account" class="input-group">
-      <span>登录后即可使用远端仓库。</span>
       <button type="button" class="btn primary" @click="openModal(markRaw(AccountDialog))">登录或注册</button>
     </div>
     <div v-else-if="fixed && !target" class="field-error">
-      当前账号无权使用此仓库，请在左下角切换账号。
+      当前账号无权使用此仓库，请在左下角切换账号
     </div>
     <div v-else class="form-row">
       <label for="remote-repo">远端仓库</label>

@@ -37,8 +37,8 @@ async function merge() {
 <template>
   <div>
     <h2>合并游客任务</h2>
-    <p>这台电脑有 {{ count }} 个游客任务。合并会将任务移到当前账号，保留定时设置和运行记录。</p>
-    <p class="hint">丢弃会跳过本次合并，任务仍可在退出登录后使用。</p>
+    <p>{{ count }} 个游客任务可移到当前账号<br />合并时保留定时设置和运行记录</p>
+    <p class="hint">跳过后可退出登录继续使用游客任务</p>
     <p v-if="error" class="alert tone-fail spaced-top" role="alert">{{ error }}</p>
     <div class="modal-actions">
       <button type="button" class="btn secondary" :disabled="modalBusy" @click="emit('close')">丢弃</button>

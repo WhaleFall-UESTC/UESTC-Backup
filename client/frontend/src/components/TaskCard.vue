@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Task } from '../api'
-import { isLocked, lastRunForTask, realtimeStatus, scheduleStatus, unlockHint } from '../store/tasks'
+import { isLocked, lastRunForTask } from '../store/tasks'
 import { currentJob } from '../store/jobs'
-import { rel, fmtDur, phaseLine, isIndeterminate } from '../format'
+import { rel, fmtTime, phaseLine, isIndeterminate } from '../format'
 import StatusPill from './StatusPill.vue'
 import { displayPath, targetKind, targetLabels } from '../task-target'
 import PathLink from './PathLink.vue'
@@ -11,10 +11,10 @@ import PathLink from './PathLink.vue'
 const props = defineProps<{ task: Task }>()
 defineEmits<{ backup: []; cancel: []; edit: []; more: [] }>()
 
-const algoNames: Record<string, string> = { none: '不压缩', lz77: 'LZ77', huffman: 'Huffman' }
+const periods: Record<string, string> = { hour: '1 小时', day: '1 天', week: '1 周' }
+const kind = computed(() => targetKind(props.task))
 const run = computed(() => lastRunForTask(props.task))
 
-// 这个任务有备份作业在跑时，四行信息换成进度，按钮换成取消
 const running = computed(() => {
   const j = currentJob.value
   return j && j.kind === 'backup' && j.task === props.task.name ? j : null
@@ -30,8 +30,13 @@ const pct = computed(() => {
     <div class="task-text">
       <h3 class="task-name">
         {{ task.name }}
-        <span class="tag">{{ algoNames[task.algorithm] ?? task.algorithm }}</span>
-        <span v-if="task.encrypted" class="tag"><svg class="ico sm"><use href="#i-lock" /></svg>已加密</span>
+        <span class="tag">
+          <svg v-if="kind === 'local_repository'" class="ico sm" role="img" aria-label="本地仓库"><title>本地仓库</title><use href="#i-folder" /></svg>
+          <template v-else>{{ kind === 'archive' ? 'dbkp' : targetLabels[kind] }}</template>
+        </span>
+        <span v-if="task.schedule" class="tag"><svg class="ico sm" role="img" aria-label="定时备份"><title>定时备份</title><use href="#i-clock" /></svg>{{ periods[task.schedule.interval] }}</span>
+        <span v-if="task.realtime" class="tag"><svg class="ico sm" role="img" aria-label="实时备份"><title>实时备份</title><use href="#i-zap" /></svg></span>
+        <span v-if="task.encrypted" class="tag"><svg class="ico sm" role="img" aria-label="已加密"><title>已加密</title><use href="#i-lock" /></svg></span>
       </h3>
       <template v-if="running">
         <div class="task-progress">
@@ -44,11 +49,12 @@ const pct = computed(() => {
       </template>
       <template v-else>
         <p class="task-meta"><span class="label">上次成功备份</span><span class="value">{{ run?.okAt ? rel(run.okAt) : '从未' }}</span></p>
-        <p v-if="task.schedule" class="task-meta"><span class="label">下次定时备份</span><span class="value"><svg v-if="isLocked(task)" class="ico sm warn" role="img" :aria-label="unlockHint" :title="unlockHint"><use href="#i-alert-triangle" /></svg>{{ scheduleStatus(task) }}</span></p>
-        <p v-if="task.realtime" class="task-meta"><span class="label">实时备份</span><span class="value"><svg v-if="isLocked(task)" class="ico sm warn" role="img" :aria-label="unlockHint" :title="unlockHint"><use href="#i-alert-triangle" /></svg>{{ realtimeStatus(task) }}</span></p>
-        <p class="task-meta"><span class="label">用时</span><span class="value">{{ run?.durationNs ? fmtDur(run.durationNs / 1e9) : '—' }}</span></p>
+        <p v-if="task.schedule" class="task-meta"><span class="label">下次定时备份</span><span class="value">{{ fmtTime(task.schedule.next_run) }}</span></p>
+        <p v-if="(task.schedule || task.realtime) && isLocked(task)" class="task-meta task-unlock">
+          <svg class="ico sm warn" aria-hidden="true"><use href="#i-alert-triangle" /></svg>手动备份并输入口令，解锁自动备份
+        </p>
         <p class="task-meta"><span class="label">源</span><PathLink class="value" :path="task.source" label="源目录" /></p>
-        <p class="task-meta"><span class="label">{{ targetLabels[targetKind(task)] }}</span><span v-if="targetKind(task) === 'remote_repository'" class="value path">{{ displayPath(task.destination) }}</span><PathLink v-else class="value" :path="task.destination" :label="targetKind(task) === 'archive' ? '归档所在目录' : '本地仓库目录'" /></p>
+        <p class="task-meta"><span class="label">{{ targetLabels[kind] }}</span><span v-if="kind === 'remote_repository'" class="value path">{{ displayPath(task.destination) }}</span><PathLink v-else class="value" :path="task.destination" :label="kind === 'archive' ? '归档所在目录' : '本地仓库目录'" /></p>
       </template>
     </div>
     <div class="task-tags">

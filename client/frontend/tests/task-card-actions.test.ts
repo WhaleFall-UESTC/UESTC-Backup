@@ -57,6 +57,71 @@ test('任务卡片的源和归档路径都是可打开按钮', async () => {
   assert.match(html, /E:\\Backup\\weekly\.dbkp/)
 })
 
+test('任务类型排在自动备份和加密标签前', async () => {
+  const kinds = ['archive', 'local_repository', 'remote_repository']
+  const labels = ['dbkp', '#i-folder', '远端仓库']
+  const intervals = ['hour', 'day', 'week']
+  const periods = ['1 小时', '1 天', '1 周']
+  for (const [index, target_kind] of kinds.entries()) {
+    for (const scheduled of [false, true]) {
+      for (const realtime of [false, true]) {
+        const html = await renderToString(createSSRApp(TaskCard, {
+          task: {
+            ...task, target_kind, realtime, encrypted: realtime, algorithm: 'lz77',
+            schedule: scheduled ? { interval: intervals[index], next_run: 1760000000 } : undefined,
+          },
+        }))
+        const heading = html.match(/<h3 class="task-name">([^]*?)<\/h3>/)?.[1] ?? ''
+        const badges = [...heading.matchAll(/<span class="tag">([^]*?)<\/span>/g)].map((match) => match[1])
+        assert.ok(badges[0]?.includes(labels[index]), heading)
+        if (index === 1) assert.match(badges[0], /aria-label="本地仓库"><title>本地仓库<\/title>/)
+        assert.equal(badges.length, 1 + Number(scheduled) + 2 * Number(realtime))
+        if (scheduled) {
+          assert.match(badges[1], /aria-label="定时备份"><title>定时备份<\/title>.*#i-clock/s)
+          assert.ok(badges[1].endsWith(periods[index]), badges[1])
+        }
+        if (realtime) {
+          assert.match(badges.at(-2) ?? '', /aria-label="实时备份"><title>实时备份<\/title>.*#i-zap.*<\/svg>$/s)
+          assert.match(badges.at(-1) ?? '', /aria-label="已加密"><title>已加密<\/title>.*#i-lock.*<\/svg>$/s)
+        }
+        assert.doesNotMatch(html, /LZ77|用时|监视中|已授权/)
+      }
+    }
+  }
+})
+
+test('只缩写系统主目录的完整路径段', async () => {
+  const { displayPath, setHomePath, copyFullPath } = await server.ssrLoadModule('/src/display-path.ts')
+  const home = 'C:\\Users\\Alice'
+  setHomePath(home)
+  try {
+    assert.equal(displayPath(home), '~')
+    assert.equal(displayPath('c:/users/alice/Downloads/a.b'), '~/Downloads/a.b')
+    for (const path of [
+      home + '2\\Docs', 'C:\\Users\\Bob\\Docs', 'D:\\Users\\Alice\\Docs',
+      'https://example.test/repos/alice', home + '\\..\\Bob\\Docs',
+    ]) assert.equal(displayPath(path), path)
+    const source = home + '\\Docs'
+    const html = await renderToString(createSSRApp(TaskCard, { task: { ...task, source } }))
+    assert.match(html, /aria-label="打开源目录">~\\Docs<\/button>/)
+    let copied: string | undefined
+    copyFullPath({
+      clipboardData: { setData: (type: string, value: string) => {
+        assert.equal(type, 'text/plain')
+        copied = value
+      } },
+      preventDefault() {},
+    }, source)
+    assert.equal(copied, source)
+
+    setHomePath('/home/alice/')
+    assert.equal(displayPath('/home/alice/docs'), '~/docs')
+    assert.equal(displayPath('/home/Alice/docs'), '/home/Alice/docs')
+  } finally {
+    setHomePath('')
+  }
+})
+
 test('删除弹窗默认保留归档，并允许选择一起删除', async () => {
   const html = await renderToString(createSSRApp(DeleteTaskDialog, { task }))
 
@@ -79,6 +144,9 @@ test('本地仓库任务可打开仓库，不提供归档校验或删除', async
 })
 
 test('远端仓库标识只以文本显示', async () => {
+  const { displayPath } = await server.ssrLoadModule('/src/task-target.ts')
+  assert.equal(displayPath('https://backup.example/repos/0123456789abcdef'), '远端仓库 · 01234567')
+  assert.equal(displayPath('https://backup.example/private'), '远端仓库')
   const remote = { ...task, target_kind: 'remote_repository', destination: 'storage:团队/weekly' }
   const card = await renderToString(createSSRApp(TaskCard, { task: remote }))
   assert.match(card, /storage:团队\/weekly/)
@@ -97,7 +165,7 @@ test('远端版本删除确认框标明仓库和指定版本，提示不会删�
   assert.match(html, /远端仓库 · weekly/)
   assert.ok(html.includes(version.id))
   assert.ok(html.includes(version.created_at))
-  assert.match(html, /不会删除任务/)
+  assert.match(html, /任务和其他版本会保留/)
   assert.match(html, /取消/)
   assert.match(html, /确认删除/)
 })
@@ -144,9 +212,6 @@ test('编辑和还原共用登录状态，隐藏服务地址和凭据', async ()
   const { tasks } = await server.ssrLoadModule('/src/store/tasks.ts')
   tasks.value = [{ ...task, destination, target_kind: 'remote_repository' }]
   try {
-  const { displayPath } = await server.ssrLoadModule('/src/task-target.ts')
-  assert.equal(displayPath('https://backup.example/repos/0123456789abcdef'), '远端仓库 · 01234567')
-  assert.equal(displayPath('https://backup.example/private'), '远端仓库')
     const html = await renderToString(createSSRApp(RestorePage))
     assert.doesNotMatch(html, /backup\.example/)
     assert.match(html, /远端仓库 · team-1/)

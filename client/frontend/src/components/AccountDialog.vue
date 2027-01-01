@@ -102,7 +102,7 @@ async function submit() {
       await api.loginRemote(name, password.value)
     }
   } catch (e) {
-    error.value = (created ? '注册成功，请重新登录。' : '') + (e instanceof Error ? e.message : '操作失败，请重试')
+    error.value = created ? '注册成功，请重新登录' : (e instanceof Error ? e.message : '操作失败，请重试')
     return
   } finally {
     modalBusy.value = false
@@ -127,7 +127,7 @@ async function logout() {
     await api.logoutRemote()
     notify('ok', '已退出登录')
   } catch {
-    notify('warn', '已退出本机账号', '暂时无法撤销服务端会话，会话将在到期后失效。')
+    notify('warn', '已退出本机账号', '服务端会话仍有效，将在到期后失效')
   } finally {
     modalBusy.value = false
     emit('close')
@@ -166,7 +166,7 @@ async function logout() {
         </label>
         <label class="field">手机号
           <input v-model.trim="phone" type="tel" class="input" maxlength="16" placeholder="输入手机号" autocomplete="tel" />
-          <span class="hint">邮箱和手机号至少填写一项，绑定后均可用于登录。</span>
+          <span class="hint">邮箱或手机号至少填写一项，均可用于登录</span>
         </label>
       </template>
       <template v-if="!editing">

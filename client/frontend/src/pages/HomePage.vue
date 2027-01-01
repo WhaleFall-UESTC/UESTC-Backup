@@ -39,7 +39,7 @@ function updateTaskQuery(event: Event) {
 }
 
 function busyTip() {
-  notify('warn', '有作业正在进行', '等它结束再来。')
+  notify('warn', '有作业正在进行', '请在作业结束后重试')
 }
 
 function retryTasks() {
@@ -60,7 +60,7 @@ async function askBackup(t: Task) {
         const targets = await api.listRemoteRepositories()
         if (owner !== activeTarget.value) return
         if (!targets.includes(t.destination)) {
-          notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
+          notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号')
           return
         }
       } catch (e) {
@@ -207,7 +207,7 @@ function cancelRunning() {
         @keydown.enter="openEditor()"
       >
         <span class="entry-icon violet"><svg class="ico"><use href="#i-archive" /></svg></span>
-        <span class="entry-text"><h2>备份</h2><p>把目录备份到指定的位置。</p></span>
+        <span class="entry-text"><h2>备份</h2></span>
         <span class="btn sm primary"><svg class="ico sm"><use href="#i-plus" /></svg>创建</span>
       </div>
       <div
@@ -218,7 +218,7 @@ function cancelRunning() {
         @keydown.enter="currentPage = 'restore'"
       >
         <span class="entry-icon sky"><svg class="ico"><use href="#i-restore" /></svg></span>
-        <span class="entry-text"><h2>还原</h2><p>从任意一份归档里找回文件。</p></span>
+        <span class="entry-text"><h2>还原</h2></span>
         <span class="btn sm secondary"><svg class="ico sm"><use href="#i-arrow-right" /></svg>开始</span>
       </div>
     </div>
@@ -226,7 +226,7 @@ function cancelRunning() {
     <div v-if="tasksError" class="card panel">
       <div class="panel-title">任务文件读不出来</div>
       <p class="error-text">{{ tasksError }}</p>
-      <p class="hint">任务文件可能已损坏，修复后再重试。</p>
+      <p class="hint">请检查任务文件后重试</p>
       <div class="form-actions end spaced-top">
         <button type="button" class="btn secondary" @click="retryTasks">重试</button>
       </div>
@@ -269,7 +269,6 @@ function cancelRunning() {
       <div class="empty-icon"><svg class="ico"><use href="#i-archive" /></svg></div>
       <div>
         <h3>还没有任务</h3>
-        <p>先建一个，告诉它备份哪个目录、归档放在哪。</p>
       </div>
       <span class="btn primary" role="link" tabindex="0" @click="openEditor()">
         <svg class="ico sm"><use href="#i-plus" /></svg>新建一个

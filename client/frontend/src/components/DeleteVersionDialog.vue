@@ -13,7 +13,7 @@ const emit = defineEmits<{ close: []; confirm: [] }>()
     <h2>删除远端版本</h2>
     <p class="path" :title="displayPath(path)">{{ displayPath(path) }}</p>
     <p><time :datetime="version.created_at">{{ fmtTime(Date.parse(version.created_at)) }}</time> · <code>{{ version.id }}</code></p>
-    <p>删除后将无法还原此版本。此操作不会删除任务或其他版本。</p>
+    <p>删除后无法还原此版本<br />任务和其他版本会保留</p>
     <div class="modal-actions">
       <button type="button" class="btn secondary" :disabled="modalBusy" @click="emit('close')">取消</button>
       <button type="button" class="btn danger-solid" :disabled="modalBusy" @click="emit('confirm')">

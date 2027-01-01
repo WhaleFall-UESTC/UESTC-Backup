@@ -1157,6 +1157,10 @@ input[type="checkbox"]:indeterminate {
   font-variant-numeric: tabular-nums;
 }
 
+.task-unlock {
+  align-items: center;
+}
+
 .task-meta .label {
   flex: none;
   color: var(--g500);

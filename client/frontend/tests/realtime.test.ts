@@ -75,7 +75,7 @@ const reply = (tasks: object[], locked: string[]) => async () =>
 const lockList = (tasks: object[], locked: string[]) =>
   ({ value: { go: { main: { App: { ListTasks: reply(tasks, locked) } } } }, configurable: true })
 
-test('首页卡片和表格显示实时备份是监视中还是待解锁，待解锁的那一行带感叹号', async () => {
+test('首页卡片只用图标表明实时备份，待解锁时提醒手动备份', async () => {
   const TaskCard = (await server.ssrLoadModule('/src/components/TaskCard.vue')).default as Component
   const TaskTable = (await server.ssrLoadModule('/src/components/TaskTable.vue')).default as Component
   const store = await server.ssrLoadModule('/src/store/tasks.ts')
@@ -83,15 +83,20 @@ test('首页卡片和表格显示实时备份是监视中还是待解锁，待�
   Object.defineProperty(globalThis, 'window', lockList(list, []))
   try {
     await store.loadTasks()
-    assert.match(await renderToString(createSSRApp(TaskCard, { task: remote })), /实时备份.*监视中/s)
+    const unlocked = await renderToString(createSSRApp(TaskCard, { task: remote }))
+    assert.match(unlocked, /aria-label="实时备份".*#i-zap/s)
+    assert.doesNotMatch(unlocked, /监视中|alert-triangle/)
     const open = await renderToString(createSSRApp(TaskTable, { tasks: list }))
     assert.match(open, /实时备份 (?:<!---->)?监视中/)
     assert.doesNotMatch(open, /alert-triangle/)
     Object.defineProperty(globalThis, 'window', lockList(list, ['9', '8']))
     await store.loadTasks()
     const card = await renderToString(createSSRApp(TaskCard, { task: remote }))
-    assert.match(card, /实时备份.*待解锁/s)
-    assert.match(card, /aria-label="请立即手动备份并输入口令，否则自动备份不会生效"[^>]*><use href="#i-alert-triangle"[^>]*><\/use><\/svg>待解锁/)
+    assert.match(card, /#i-alert-triangle.*手动备份并输入口令/s)
+    const scheduled = await renderToString(createSSRApp(TaskCard, { task: daily }))
+    assert.match(scheduled, /下次定时备份/)
+    assert.match(scheduled, /#i-alert-triangle.*手动备份并输入口令/s)
+    assert.doesNotMatch(scheduled, /待解锁|已授权/)
     const table = await renderToString(createSSRApp(TaskTable, { tasks: list }))
     assert.match(table, /实时备份 <svg[^>]*><use[^>]*alert-triangle[^>]*><\/use><\/svg>待解锁/)
     assert.match(table, /下次定时备份 <svg[^>]*><use[^>]*alert-triangle[^>]*><\/use><\/svg>[^<]*待解锁/)

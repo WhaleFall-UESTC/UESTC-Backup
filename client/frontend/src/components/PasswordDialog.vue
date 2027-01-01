@@ -10,16 +10,7 @@ const pw = ref('')
 const error = ref(props.error ?? '')
 const input = ref<HTMLInputElement>()
 const repository = computed(() => targetKind(props.task) !== 'archive')
-const description = computed(() =>
-  repository.value ? `请输入「${props.task.name}」的仓库口令。` : props.verb === '校验'
-    ? `「${props.task.name}」的归档是加密的，校验时需要口令。`
-    : `「${props.task.name}」的归档是加密的，这次备份会重新加密归档。`,
-)
-const hint = computed(() =>
-  repository.value ? '首次备份时设置仓库口令，之后备份和还原都要用它。请与账号密码分开保管。' : props.verb === '校验'
-    ? '口令只在这次使用，不保存。'
-    : '口令只在这次使用，不保存。备份时口令只要不为空就会拿去加密，输错了要拿错的口令才打得开归档。',
-)
+const label = computed(() => repository.value ? '仓库口令' : '口令')
 
 function submit() {
   if (!pw.value) {
@@ -34,8 +25,8 @@ onMounted(() => input.value?.focus())
 
 <template>
   <div>
-    <h2>输入口令</h2>
-    <p>{{ description }}</p>
+    <h2>输入{{ label }}</h2>
+    <p>{{ task.name }}</p>
     <div class="field">
       <input
         ref="input"
@@ -44,12 +35,13 @@ onMounted(() => input.value?.focus())
         :class="{ invalid: !!error }"
         type="password"
         autocomplete="off"
-        placeholder="口令"
-        aria-label="口令"
+        :placeholder="label"
+        :aria-label="label"
         @keydown.enter="submit"
         @input="error = ''"
       />
-      <span class="hint">{{ hint }}</span>
+      <span v-if="repository" class="hint">首次备份设置口令<br />后续备份和还原沿用此口令</span>
+      <span v-else-if="verb === '备份'" class="hint">此口令将用于加密归档<br />还原时需要同一口令</span>
       <span v-if="error" class="field-error">{{ error }}</span>
     </div>
     <div class="modal-actions">
