@@ -57,9 +57,6 @@ func (s *RemoteSession) startTaskBackup(t tasks.Task, password string, run backu
 	if t.TargetKind == tasks.TargetLocal || t.TargetKind == tasks.TargetRemote {
 		return s.startRepositoryBackup(t, algo, password, spec, run.onResult)
 	}
-	if run.trigger == "scheduled" {
-		return "", errs.Newf(errs.InvalidArgument, "单文件归档不支持定时备份")
-	}
 	if _, _, err := SplitArchivePath(t.Destination); err != nil {
 		return rejectBackup(spec, err)
 	}
@@ -74,7 +71,11 @@ func (s *RemoteSession) startTaskBackup(t tasks.Task, password string, run backu
 		password = ""
 	}
 	return start(spec, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
-		return runBackup(ctx, t, algo, password, emit)
+		result, err := runBackup(ctx, t, algo, password, emit)
+		if run.onResult != nil {
+			run.onResult(t, err, result)
+		}
+		return result, err
 	})
 }
 
