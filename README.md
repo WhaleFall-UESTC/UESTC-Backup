@@ -1,6 +1,6 @@
-# UESTC-Backup
+# Packup
 
-UESTC-Backup 是一个面向 Windows 的目录备份工具，桌面客户端现名为 **Packup**，配合 Linux Docker 服务端可做远端增量备份。
+Packup 是一个面向 Windows 的目录备份工具，配合 Linux Docker 服务端可做远端增量备份。
 
 ![home](docs/img/home.png)
 
@@ -391,7 +391,6 @@ Windows 联测使用随机创建并删除的测试凭据。服务端在 `server/
 - [课程资料索引](docs/README.md)
 - [期末要求速查](docs/课程期末要求速查.md)
 - [得分点清单](docs/得分点清单.md)
-- [编码工作流](docs/编码工作流.md)
 - [问题反馈](https://github.com/WhaleFall-UESTC/UESTC-Backup/issues)
 
 这是课程期末项目的 `v1.0.0` 版本，包含 CLI、Packup 桌面端和 Linux Docker 服务端。
