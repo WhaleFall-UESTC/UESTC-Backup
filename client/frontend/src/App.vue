@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { Quit, WindowIsMaximised, WindowMinimise, WindowToggleMaximise } from '../wailsjs/runtime/runtime'
 import HomePage from './pages/HomePage.vue'
 import EditorPage from './pages/EditorPage.vue'
 import RestorePage from './pages/RestorePage.vue'
@@ -34,6 +35,7 @@ const footNavs = [
 
 const allNavs = [...navs, ...footNavs]
 const collapsed = ref(false)
+const maximised = ref(false)
 const currentPageComponent = computed(() => {
   if (currentPage.value === 'history') return HistoryPage
   return allNavs.find((n) => n.key === currentPage.value)!.page
@@ -73,9 +75,24 @@ function cancelJob() {
   api.cancelJob(j.id).catch((e: ApiError) => notify('fail', '取消失败', e.message))
 }
 
+function syncMaximised() {
+  WindowIsMaximised().then((v) => { maximised.value = v }).catch(() => {})
+}
+
+function toggleMaximise() {
+  WindowToggleMaximise()
+  syncMaximised()
+}
+
 onMounted(() => {
   api.getAppInfo().then((info) => setHomePath(info.home_dir)).catch(() => {})
+  syncMaximised()
+  window.addEventListener('resize', syncMaximised)
   initWorkspace().catch((e) => notify('fail', '账号状态读不出来', e instanceof Error ? e.message : String(e)))
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', syncMaximised)
 })
 </script>
 
@@ -85,7 +102,7 @@ onMounted(() => {
       <div class="brand">
         <div class="brand-mark"><svg class="ico"><use href="#i-archive" /></svg></div>
         <div>
-          <div class="brand-name">UESTC-Backup</div>
+          <div class="brand-name">Packup</div>
           <div class="brand-tag">本地与远端备份</div>
         </div>
       </div>
@@ -142,6 +159,23 @@ onMounted(() => {
         <button v-if="job" type="button" class="btn sm secondary" @click="cancelJob">
           <svg class="ico sm"><use href="#i-stop" /></svg>取消
         </button>
+        <div class="win-controls" aria-label="窗口控制">
+          <button type="button" class="win-btn" aria-label="最小化" @click="WindowMinimise()">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><line x1="2" y1="6" x2="10" y2="6" /></svg>
+          </button>
+          <button type="button" class="win-btn" :aria-label="maximised ? '还原' : '最大化'" @click="toggleMaximise">
+            <svg v-if="maximised" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="M4 3.5V2.5h5.5V8H8.5" />
+              <rect x="2.5" y="4" width="5.5" height="5.5" />
+            </svg>
+            <svg v-else viewBox="0 0 12 12" aria-hidden="true">
+              <rect x="2.5" y="2.5" width="7" height="7" />
+            </svg>
+          </button>
+          <button type="button" class="win-btn close" aria-label="关闭" @click="Quit()">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5" /><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" /></svg>
+          </button>
+        </div>
         <div v-if="job" class="bar" :class="{ indeterminate: isIndeterminate(job) }">
           <div class="bar-fill" :style="{ width: jobPct + '%' }"></div>
         </div>

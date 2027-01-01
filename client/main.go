@@ -21,11 +21,12 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:     "UESTC-Backup",
+		Title:     "Packup",
 		Width:     1024,
 		Height:    768,
 		MinWidth:  960,
 		MinHeight: 600,
+		Frameless: true,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

@@ -30,6 +30,9 @@ def main():
         dist = project / "frontend/dist"
         dist.mkdir()
         (dist / ".gitkeep").touch()
+        tray_icon = project / "build/windows/icon.ico"
+        tray_icon.parent.mkdir(parents=True)
+        shutil.copy2(client / "build/windows/icon.ico", tray_icon)
         subprocess.run(["wails", "generate", "module", "-nocolour"], cwd=project, check=True)
         expected = binding_files(client / bindings)
         generated = binding_files(project / bindings)
