@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Task } from '../api'
-import { canSaveScheduleCredential, scheduleStatus, unlockHint } from '../store/tasks'
+import { canSaveScheduleCredential, unlockHint } from '../store/tasks'
 import type { TargetKind } from '../task-target'
 
 // 自动运行面板：定时周期和实时开关。口令提示定时和实时共用，只对需要口令的任务显示；
 // unlocked 是这个任务现在有没有可用的自动备份口令，没有就提醒先手动备份
-const props = defineProps<{ kind: TargetKind; encrypted: boolean; countRetention: boolean; saved: Task | null; unlocked: boolean }>()
+const props = defineProps<{ kind: TargetKind; encrypted: boolean; countRetention: boolean; unlocked: boolean }>()
 const interval = defineModel<string>('interval', { required: true })
 const realtime = defineModel<boolean>('realtime', { required: true })
 
@@ -27,7 +26,6 @@ const needsPassword = computed(() => props.kind !== 'archive' || props.encrypted
         </select>
         <template v-if="interval">
           <span class="hint">仅在应用运行时执行</span>
-          <span v-if="saved" class="hint">下次定时备份 {{ scheduleStatus(saved) }}</span>
         </template>
       </div>
     </div>

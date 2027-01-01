@@ -29,7 +29,7 @@ test('任务绑定带上 realtime，关着的是 undefined', async () => {
 
 test('三种目标都显示定时周期和实时开关', async () => {
   const Options = (await server.ssrLoadModule('/src/components/AutoRunOptions.vue')).default
-  const props = { interval: 'day', realtime: true, encrypted: false, countRetention: false, saved: null, unlocked: false }
+  const props = { interval: 'day', realtime: true, encrypted: false, countRetention: false, unlocked: false }
   for (const kind of ['archive', 'local_repository', 'remote_repository']) {
     const html = await renderToString(createSSRApp(Options, { ...props, kind }))
     assert.match(html, /<option[^>]*value=""[^>]*>停用<\/option>/)
@@ -37,7 +37,7 @@ test('三种目标都显示定时周期和实时开关', async () => {
     assert.match(html, /<option(?=[^>]*value="day")(?=[^>]*selected)[^>]*>每天<\/option>/)
     assert.match(html, /<option[^>]*value="week"[^>]*>每周<\/option>/)
     assert.match(html, /<input(?=[^>]*type="checkbox")(?=[^>]*checked)[^>]*>/)
-    assert.doesNotMatch(html, /应用没开时的变化|覆盖同一份归档|定时备份仅适用于增量仓库/)
+    assert.doesNotMatch(html, /应用没开时的变化|覆盖同一份归档|定时备份仅适用于增量仓库|下次定时备份/)
   }
   const plain = await renderToString(createSSRApp(Options, { ...props, kind: 'archive' }))
   assert.doesNotMatch(plain, /凭据管理器|手动备份/)

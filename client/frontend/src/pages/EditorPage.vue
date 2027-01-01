@@ -57,7 +57,6 @@ const sameTarget = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
   return task && task.target_kind === kind.value && task.destination === dest.value ? task : null
 })
-const savedSchedule = computed(() => (sameTarget.value?.schedule?.interval === interval.value ? sameTarget.value : null))
 const credentialReady = computed(() => !!sameTarget.value && hasCredential(sameTarget.value))
 
 const archive = ref('')
@@ -442,7 +441,6 @@ onMounted(async () => {
           :kind="kind"
           :encrypted="encrypted"
           :count-retention="mode === 'count'"
-          :saved="savedSchedule"
           :unlocked="credentialReady"
         />
       </section>
