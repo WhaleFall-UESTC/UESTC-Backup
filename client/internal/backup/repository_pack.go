@@ -149,6 +149,12 @@ func (p *repositoryPacker) snapshot(ctx context.Context, root *os.Root, entries 
 var errSourceChanged = errors.New("源文件在备份期间发生变化")
 
 func sourceFailure(path string, err error) ([]string, []Skip, error) {
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		err = errors.New("找不到备份源目录")
+	case errors.Is(err, os.ErrPermission):
+		err = errors.New("没有权限读取备份源目录")
+	}
 	return nil, []Skip{{Path: path, Err: err}}, errs.Wrap(err, errs.PartialBackup).At(path)
 }
 

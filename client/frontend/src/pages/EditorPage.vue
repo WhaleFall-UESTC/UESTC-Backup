@@ -8,6 +8,7 @@ import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
 import type { Task } from '../api'
 import { displayPath, retentionPolicy, targetKind, targetLabels, type TargetKind } from '../task-target'
+import { copyFullPath } from '../display-path'
 import { tasks as taskModels } from '../../wailsjs/go/models'
 import RemoteTarget from '../components/RemoteTarget.vue'
 import RetentionOptions from '../components/RetentionOptions.vue'
@@ -56,7 +57,6 @@ const sameTarget = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
   return task && task.target_kind === kind.value && task.destination === dest.value ? task : null
 })
-const savedSchedule = computed(() => (sameTarget.value?.schedule?.interval === interval.value ? sameTarget.value : null))
 const credentialReady = computed(() => !!sameTarget.value && hasCredential(sameTarget.value))
 
 const archive = ref('')
@@ -184,7 +184,7 @@ async function save() {
     algorithm: algo.value,
     encrypted: encrypted.value,
     retention: retention.value,
-    schedule: kind.value !== 'archive' && interval.value ? { interval: interval.value } : undefined,
+    schedule: interval.value ? { interval: interval.value } : undefined,
     realtime: realtime.value,
     filter: editing.value?.filter,
   })
@@ -335,9 +335,9 @@ onMounted(async () => {
               <span v-show="errors.name" id="ed-name-error" class="field-error" role="alert">{{ errors.name }}</span>
             </div>
           </div>
-          <div class="form-row">
+          <div class="form-row algo-row">
             <span class="form-label">压缩算法</span>
-            <div class="segmented pill">
+            <div class="segmented">
               <label><input v-model="algo" type="radio" value="none" />不压缩</label>
               <label><input v-model="algo" type="radio" value="lz77" />LZ77</label>
               <label><input v-model="algo" type="radio" value="huffman" />Huffman</label>
@@ -350,8 +350,9 @@ onMounted(async () => {
                 <option v-for="(label, value) in targetLabels" :key="value" :value="value">{{ label }}</option>
               </select>
               <span v-if="kind !== 'archive'" id="ed-encryption" class="hint" aria-live="polite">
-                {{ kind === 'local_repository' ? '仓库始终加密。首次备份设置口令，以后使用同一口令。'
-                  : '客户端先加密再上传。请妥善保管仓库口令，登录密码不能代替仓库口令。' }}
+                {{ kind === 'local_repository' ? '首次备份设置仓库口令，以后使用同一口令'
+                  : '客户端先加密再上传' }}
+                <template v-if="kind === 'remote_repository'"><br />请妥善保管仓库口令，登录密码不能代替仓库口令</template>
               </span>
             </div>
           </div>
@@ -361,7 +362,7 @@ onMounted(async () => {
               <label class="check-row top">
                 <input v-model="encrypted" type="checkbox" aria-describedby="ed-encryption" />归档加密
               </label>
-              <span id="ed-encryption" class="hint">可选加密。启用后，备份和还原时需要输入口令。</span>
+              <span id="ed-encryption" class="hint">备份和还原时需要口令</span>
             </div>
           </div>
         </div>
@@ -371,7 +372,7 @@ onMounted(async () => {
         <h2 class="page-title">源数据</h2>
         <div class="card panel">
           <div class="panel-title">文件夹路径</div>
-          <p v-if="editing?.filter" class="hint">此任务会继续使用已有的筛选规则。</p>
+          <p v-if="editing?.filter" class="hint">沿用已有筛选规则</p>
           <div class="field">
             <div class="input-group">
               <input
@@ -395,7 +396,7 @@ onMounted(async () => {
             <span class="dest-ico"><svg class="ico"><use :href="kind === 'remote_repository' ? '#i-database' : '#i-folder'" /></svg></span>
             <div class="path">
               <div class="dest-type">{{ targetLabels[kind] }}</div>
-              <div class="dest-path">{{ displayPath(dest) || (checkingPath ? '正在检查路径…' : '还没有选位置') }}</div>
+              <div class="dest-path" @copy="kind !== 'remote_repository' && copyFullPath($event, dest)">{{ displayPath(dest) || (checkingPath ? '正在检查路径…' : '还没有选位置') }}</div>
             </div>
           </div>
           <div class="card-body form">
@@ -426,7 +427,6 @@ onMounted(async () => {
               <div class="field">
                 <input id="ed-file" v-model="destFile" class="input" @input="checkPath('dir')" placeholder="留空就用“源目录名.dbkp”" />
                 <span v-if="pathError" class="field-error">{{ pathError }}</span>
-                <span class="hint">每次备份都会覆盖这个归档，旧的那份不保留。</span>
               </div>
             </div>
           </div>
@@ -441,7 +441,6 @@ onMounted(async () => {
           :kind="kind"
           :encrypted="encrypted"
           :count-retention="mode === 'count'"
-          :saved="savedSchedule"
           :unlocked="credentialReady"
         />
       </section>
@@ -450,8 +449,8 @@ onMounted(async () => {
         <h2 class="page-title">选项</h2>
         <div class="card panel">
           <div class="panel-title">保留策略</div>
-          <p v-if="kind === 'archive'" class="hint">每次备份都会覆盖同一份归档。</p>
-          <RetentionOptions v-else v-model:mode="mode" v-model:amount="amount" class="retention-options" :path="dest" :remote="kind === 'remote_repository'" />
+          <RetentionOptions v-model:mode="mode" v-model:amount="amount" class="retention-options"
+            :path="dest" :archive="kind === 'archive'" :remote="kind === 'remote_repository'" />
         </div>
       </section>
     </form>
@@ -471,5 +470,12 @@ onMounted(async () => {
 <style scoped>
 .retention-options {
   margin-top: 12px;
+}
+/* 分段控件比输入框矮，标签跟着它居中 */
+.algo-row {
+  align-items: center;
+}
+.algo-row > .form-label {
+  padding-top: 0;
 }
 </style>

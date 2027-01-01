@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { displayPath } from '../task-target'
+import { copyFullPath, displayPath as displayLocalPath } from '../display-path'
 import { computed, onMounted } from 'vue'
 import HistoryList from '../components/HistoryList.vue'
 import StatusPill from '../components/StatusPill.vue'
@@ -33,7 +34,7 @@ onMounted(() => {
             <span class="tag">{{ algoNames[task.algorithm] ?? task.algorithm }}</span>
             <span v-if="task.encrypted" class="tag"><svg class="ico sm"><use href="#i-lock" /></svg>已加密</span>
           </h3>
-          <p class="task-meta"><span class="label">源</span><span class="value path" :title="task.source">{{ task.source }}</span></p>
+          <p class="task-meta"><span class="label">源</span><span class="value path" :title="displayLocalPath(task.source)" @copy="copyFullPath($event, task.source)">{{ displayLocalPath(task.source) }}</span></p>
           <p class="task-meta"><span class="label">归档</span><span class="value path" :title="displayPath(task.destination)">{{ displayPath(task.destination) }}</span></p>
         </div>
         <div class="task-tags"><StatusPill :run="run" /></div>
@@ -42,8 +43,8 @@ onMounted(() => {
       <div v-if="historyError" class="alert tone-fail">{{ historyError }}</div>
       <p v-else-if="historyLoading && !records.length" class="muted">正在读取运行记录…</p>
       <HistoryList v-else-if="records.length" :records="records" />
-      <div v-else class="card no-matches">还没有运行过。</div>
+      <div v-else class="card no-matches">暂无运行记录</div>
     </template>
-    <div v-else class="card no-matches">找不到这个任务，可能已经被删除。</div>
+    <div v-else class="card no-matches">找不到此任务</div>
   </section>
 </template>

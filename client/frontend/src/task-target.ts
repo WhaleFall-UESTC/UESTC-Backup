@@ -1,3 +1,5 @@
+import { displayPath as displayLocalPath } from './display-path'
+
 export type TargetKind = 'archive' | 'local_repository' | 'remote_repository'
 
 export function targetKind(task: { target_kind?: string }): TargetKind {
@@ -24,7 +26,7 @@ export function retentionPolicy(mode: string, amount: number | '') {
 }
 
 export function displayPath(path: string) {
-  if (!path.startsWith('https://')) return path
+  if (!path.startsWith('https://')) return displayLocalPath(path)
   const id = /\/repos\/([a-z0-9_-]+)$/.exec(path)?.[1]
   return id ? '远端仓库 · ' + id.slice(0, 8) : '远端仓库'
 }

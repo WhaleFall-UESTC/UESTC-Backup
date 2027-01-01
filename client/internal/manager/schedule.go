@@ -30,10 +30,11 @@ type scheduledTarget struct {
 	id          string
 	destination string
 	kind        tasks.TargetKind
+	encrypted   bool
 }
 
 func targetForSchedule(t tasks.Task) scheduledTarget {
-	return scheduledTarget{t.ID, t.Destination, t.TargetKind}
+	return scheduledTarget{t.ID, t.Destination, t.TargetKind, needsPassword(t)}
 }
 
 // 登录代数区分同一账号的不同会话
@@ -131,7 +132,7 @@ func (s *Scheduler) runDue(session scheduleSession) error {
 		return watchErr
 	}
 	for _, t := range list {
-		if t.Schedule == nil || t.TargetKind == tasks.TargetArchive {
+		if t.Schedule == nil {
 			continue
 		}
 		due := time.UnixMilli(t.Schedule.NextRun)
@@ -139,7 +140,7 @@ func (s *Scheduler) runDue(session scheduleSession) error {
 			continue
 		}
 		password, saved := s.schedulePassword(t, session)
-		if password == "" {
+		if needsPassword(t) && password == "" {
 			continue
 		}
 		_, err := s.remote.startTaskBackup(t, password, backupRun{

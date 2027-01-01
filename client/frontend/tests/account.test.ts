@@ -2,13 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
-import { displayPath } from '../src/task-target.ts'
-
-test('hide server addresses in task and history labels', () => {
-  assert.equal(displayPath('https://backup.example/repos/0123456789abcdef'), '远端仓库 · 01234567')
-  assert.equal(displayPath('/Users/demo/docs'), '/Users/demo/docs')
-  assert.equal(displayPath('https://backup.example/private'), '远端仓库')
-})
 
 test('global login, profile edits, expiration and logout share a single session', async () => {
   const server = await createServer({

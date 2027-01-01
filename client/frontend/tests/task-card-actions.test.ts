@@ -57,6 +57,72 @@ test('任务卡片的源和归档路径都是可打开按钮', async () => {
   assert.match(html, /E:\\Backup\\weekly\.dbkp/)
 })
 
+test('任务类型排在自动备份和加密标签前', async () => {
+  const kinds = ['archive', 'local_repository', 'remote_repository']
+  const icons = ['#i-archive', '#i-folder', '#i-database']
+  const names = ['单文件归档', '本地仓库', '远端仓库']
+  const intervals = ['hour', 'day', 'week']
+  const periods = ['1 小时', '1 天', '1 周']
+  for (const [index, target_kind] of kinds.entries()) {
+    for (const scheduled of [false, true]) {
+      for (const realtime of [false, true]) {
+        const html = await renderToString(createSSRApp(TaskCard, {
+          task: {
+            ...task, target_kind, realtime, encrypted: realtime, algorithm: 'lz77',
+            schedule: scheduled ? { interval: intervals[index], next_run: 1760000000 } : undefined,
+          },
+        }))
+        const heading = html.match(/<h3 class="task-name">([^]*?)<\/h3>/)?.[1] ?? ''
+        const badges = [...heading.matchAll(/<span class="tag">([^]*?)<\/span>/g)].map((match) => match[1])
+        assert.ok(badges[0]?.includes(icons[index]), heading)
+        assert.match(badges[0], new RegExp(`aria-label="${names[index]}"><title>${names[index]}</title>`))
+        assert.equal(badges.length, 1 + Number(scheduled) + 2 * Number(realtime))
+        if (scheduled) {
+          assert.match(badges[1], /aria-label="定时备份"><title>定时备份<\/title>.*#i-clock/s)
+          assert.ok(badges[1].endsWith(periods[index]), badges[1])
+        }
+        if (realtime) {
+          assert.match(badges.at(-2) ?? '', /aria-label="实时备份"><title>实时备份<\/title>.*#i-zap.*<\/svg>$/s)
+          assert.match(badges.at(-1) ?? '', /aria-label="已加密"><title>已加密<\/title>.*#i-lock.*<\/svg>$/s)
+        }
+        assert.doesNotMatch(html, /LZ77|用时|监视中|已授权/)
+      }
+    }
+  }
+})
+
+test('只缩写系统主目录的完整路径段', async () => {
+  const { displayPath, setHomePath, copyFullPath } = await server.ssrLoadModule('/src/display-path.ts')
+  const home = 'C:\\Users\\Alice'
+  setHomePath(home)
+  try {
+    assert.equal(displayPath(home), '~')
+    assert.equal(displayPath('c:/users/alice/Downloads/a.b'), '~/Downloads/a.b')
+    for (const path of [
+      home + '2\\Docs', 'C:\\Users\\Bob\\Docs', 'D:\\Users\\Alice\\Docs',
+      'https://example.test/repos/alice', home + '\\..\\Bob\\Docs',
+    ]) assert.equal(displayPath(path), path)
+    const source = home + '\\Docs'
+    const html = await renderToString(createSSRApp(TaskCard, { task: { ...task, source } }))
+    assert.match(html, /aria-label="打开源目录">~\\Docs<\/button>/)
+    let copied: string | undefined
+    copyFullPath({
+      clipboardData: { setData: (type: string, value: string) => {
+        assert.equal(type, 'text/plain')
+        copied = value
+      } },
+      preventDefault() {},
+    }, source)
+    assert.equal(copied, source)
+
+    setHomePath('/home/alice/')
+    assert.equal(displayPath('/home/alice/docs'), '~/docs')
+    assert.equal(displayPath('/home/Alice/docs'), '/home/Alice/docs')
+  } finally {
+    setHomePath('')
+  }
+})
+
 test('删除弹窗默认保留归档，并允许选择一起删除', async () => {
   const html = await renderToString(createSSRApp(DeleteTaskDialog, { task }))
 
@@ -79,6 +145,9 @@ test('本地仓库任务可打开仓库，不提供归档校验或删除', async
 })
 
 test('远端仓库标识只以文本显示', async () => {
+  const { displayPath } = await server.ssrLoadModule('/src/task-target.ts')
+  assert.equal(displayPath('https://backup.example/repos/0123456789abcdef'), '远端仓库 · 01234567')
+  assert.equal(displayPath('https://backup.example/private'), '远端仓库')
   const remote = { ...task, target_kind: 'remote_repository', destination: 'storage:团队/weekly' }
   const card = await renderToString(createSSRApp(TaskCard, { task: remote }))
   assert.match(card, /storage:团队\/weekly/)
@@ -97,7 +166,7 @@ test('远端版本删除确认框标明仓库和指定版本，提示不会删�
   assert.match(html, /远端仓库 · weekly/)
   assert.ok(html.includes(version.id))
   assert.ok(html.includes(version.created_at))
-  assert.match(html, /不会删除任务/)
+  assert.match(html, /任务和其他版本会保留/)
   assert.match(html, /取消/)
   assert.match(html, /确认删除/)
 })
@@ -183,4 +252,21 @@ test('有定时计划的任务沿用立即备份口令框', async () => {
   const manual = await renderToString(createSSRApp(PasswordDialog, { task: scheduled, verb: '备份' }))
   assert.match(manual, /开始备份/)
   assert.doesNotMatch(manual, /凭据管理器|type="checkbox"/)
+})
+
+test('缺失仓库弹窗显示目标、重建后果和两个可选操作', async () => {
+  const dialog = (await server.ssrLoadModule('/src/components/MissingRepositoryDialog.vue')).default
+  const { setHomePath } = await server.ssrLoadModule('/src/display-path.ts')
+  const home = 'C:\\Users\\Alice'
+  setHomePath(home)
+  try {
+    const html = await renderToString(createSSRApp(dialog, { destination: home + '\\Backup' }))
+    assert.match(html, /找不到本地备份仓库/)
+    assert.match(html, /~\\Backup/)
+    assert.doesNotMatch(html, /Users/)
+    assert.match(html, /旧版本也会丢失/)
+    assert.match(html, />取消<\/button>.*>新建仓库并备份<\/button>/s)
+  } finally {
+    setHomePath('')
+  }
 })

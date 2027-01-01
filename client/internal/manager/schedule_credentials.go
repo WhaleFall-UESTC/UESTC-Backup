@@ -52,6 +52,9 @@ func (s *Scheduler) schedulePassword(t tasks.Task, session scheduleSession) (pas
 }
 
 func (s *Scheduler) passwordLocked(w Workspace, t tasks.Task) (password string, saved bool) {
+	if !needsPassword(t) {
+		return "", false
+	}
 	if s.credentials != nil {
 		key := credentialKey(w, t)
 		if s.rejected[key] {

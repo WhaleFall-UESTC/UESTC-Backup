@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyFullPath, displayPath } from '../display-path'
 import { ref } from 'vue'
 import * as api from '../api'
 import type { Task } from '../api'
@@ -52,11 +53,11 @@ async function confirmDelete() {
       <input v-model="removeArchive" type="checkbox" :disabled="deleting" />
       <span class="delete-option-text">
         <strong>同时删除归档文件</strong>
-        <span class="hint path" :title="task.destination">{{ task.destination }}</span>
+        <span class="hint path" :title="displayPath(task.destination)" @copy="copyFullPath($event, task.destination)">{{ displayPath(task.destination) }}</span>
       </span>
     </label>
-    <p v-if="targetKind(task) === 'local_repository'" class="hint">仓库备份版本会保留。</p>
-    <p v-if="removeArchive" class="hint">归档删除后无法恢复。</p>
+    <p v-if="targetKind(task) === 'local_repository'" class="hint">仓库备份版本会保留</p>
+    <p v-if="removeArchive" class="hint">归档删除后无法恢复</p>
     <div v-if="error" class="alert tone-fail spaced-top">
       <svg class="ico"><use href="#i-x-circle" /></svg>
       <div>{{ error }}</div>

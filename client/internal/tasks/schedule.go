@@ -26,12 +26,9 @@ func (s Schedule) Period() time.Duration {
 	}
 }
 
-func (t Task) validateSchedule(kind TargetKind) error {
+func (t Task) validateSchedule() error {
 	if t.Schedule == nil {
 		return nil
-	}
-	if kind == TargetArchive {
-		return errs.Newf(errs.InvalidArgument, "单文件归档不支持定时备份")
 	}
 	if t.Schedule.Period() == 0 {
 		return errs.Newf(errs.InvalidArgument, "备份周期必须为小时、天或周")

@@ -1157,6 +1157,10 @@ input[type="checkbox"]:indeterminate {
   font-variant-numeric: tabular-nums;
 }
 
+.task-unlock {
+  align-items: center;
+}
+
 .task-meta .label {
   flex: none;
   color: var(--g500);
@@ -1334,15 +1338,6 @@ td:last-child {
 .segmented label:has(input:focus-visible) {
   outline: 2px solid var(--violet);
   outline-offset: 1px;
-}
-
-.segmented.pill {
-  border-radius: 8px;
-}
-
-.segmented.pill button,
-.segmented.pill label {
-  border-radius: 6px;
 }
 
 /* 步骤条。编辑页和还原流程都拿它当页签，点得动 */
@@ -2302,6 +2297,7 @@ mark {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   gap: 4px;
 }
 

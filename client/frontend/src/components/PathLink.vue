@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import * as api from '../api'
 import { notify } from '../store/notices'
+import { copyFullPath, displayPath } from '../display-path'
 
 const props = defineProps<{ path: string; label: string }>()
 
@@ -14,5 +15,5 @@ async function open() {
 </script>
 
 <template>
-  <button type="button" class="path-link path" :title="path" :aria-label="`打开${label}`" @click="open">{{ path }}</button>
+  <button type="button" class="path-link path" :title="displayPath(path)" :aria-label="`打开${label}`" @click="open" @copy="copyFullPath($event, path)">{{ displayPath(path) }}</button>
 </template>

@@ -75,7 +75,7 @@ func Load(path string) ([]Task, error) {
 		if err := t.validateFilter(kind); err != nil {
 			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
 		}
-		if err := t.validateSchedule(kind); err != nil {
+		if err := t.validateSchedule(); err != nil {
 			return nil, errs.Wrapf(err, errs.InvalidArgument, "task %q", t.Name).At(path)
 		}
 		if t.Schedule != nil && t.Schedule.NextRun <= 0 {
@@ -215,7 +215,7 @@ func Validate(t Task) error {
 	if err := t.validateFilter(kind); err != nil {
 		return err
 	}
-	if err := t.validateSchedule(kind); err != nil {
+	if err := t.validateSchedule(); err != nil {
 		return err
 	}
 	switch kind {

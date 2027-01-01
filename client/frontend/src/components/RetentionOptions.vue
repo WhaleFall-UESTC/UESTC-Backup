@@ -4,7 +4,7 @@ import { previewRetention, type VersionInfo } from '../api'
 import { fmtTime } from '../format'
 import { retentionPolicy } from '../task-target'
 
-const props = defineProps<{ path: string; remote?: boolean }>()
+const props = defineProps<{ path: string; archive?: boolean; remote?: boolean }>()
 const mode = defineModel<string>('mode', { required: true })
 const amount = defineModel<number | ''>('amount', { required: true })
 const policy = computed(() => retentionPolicy(mode.value, amount.value))
@@ -40,13 +40,15 @@ async function preview() {
 <template>
   <div class="form">
     <div class="segmented" role="radiogroup" aria-label="保留策略">
-      <label><input v-model="mode" type="radio" value="all" />保留全部</label>
-      <label><input v-model="mode" type="radio" value="count" />最近 N 版</label>
-      <label><input v-model="mode" type="radio" value="days" />最近 N 天</label>
+      <label v-if="archive"><input type="radio" checked />覆盖</label>
+      <template v-else>
+        <label><input v-model="mode" type="radio" value="all" />保留全部</label>
+        <label><input v-model="mode" type="radio" value="count" />最近 N 版</label>
+        <label><input v-model="mode" type="radio" value="days" />最近 N 天</label>
+      </template>
     </div>
-    <p v-if="mode === 'all'" class="hint">每次备份都会新增一个版本，旧版本不会自动删除。</p>
-    <template v-else>
-      <div class="form-row">
+    <template v-if="!archive && mode !== 'all'">
+      <div class="form-row retention-amount">
         <label for="retention-amount">{{ mode === 'days' ? '保留天数' : '保留版数' }}</label>
         <div class="field">
           <div class="input-group">
@@ -56,15 +58,15 @@ async function preview() {
               {{ busy ? '正在读取…' : '预览到期版本' }}
             </button>
           </div>
-          <span v-if="!policy" class="field-error" role="alert">请输入 1 到 2147483647 之间的整数。</span>
-          <span id="retention-hint" class="hint">{{ mode === 'days' ? '每 24 小时算一天，恰好到期的版本仍保留。' : '保留版数包含本次新增的版本。' }}</span>
+          <span v-if="!policy" class="field-error" role="alert">请输入 1 到 2147483647 之间的整数</span>
+          <span id="retention-hint" class="hint">{{ mode === 'days' ? '每 24 小时算一天，恰好到期的版本仍保留' : '保留版数包含本次新增的版本' }}</span>
         </div>
       </div>
-      <p class="hint">仅在完整备份成功后清理整个仓库的到期版本，至少保留一版。<template v-if="remote">远端清理需要服务端支持删除版本。</template></p>
-      <p v-if="!path" class="hint">请先在「目标」页选择仓库。</p>
+      <p class="hint">完整备份成功后清理到期版本，至少保留一版<template v-if="remote"><br />远端清理需要服务端支持删除版本</template></p>
+      <p v-if="!path" class="hint">请先在「目标」页选择仓库</p>
       <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       <div v-if="versions" aria-live="polite">
-        <p>如果现在完成一次备份，将有 {{ versions.length }} 个版本到期。</p>
+        <p>本次备份成功后将有 {{ versions.length }} 个版本到期</p>
         <ul v-if="versions.length" class="expiry-list">
           <li v-for="v in versions" :key="v.id">
             <time :datetime="v.created_at">{{ fmtTime(Date.parse(v.created_at)) }}</time> · <code>{{ v.id }}</code>
@@ -76,6 +78,15 @@ async function preview() {
 </template>
 
 <style scoped>
+.retention-amount > label {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding-top: 0;
+}
+.retention-amount > .field {
+  margin-top: 0;
+}
 .expiry-list {
   max-height: 12rem;
   overflow: auto;

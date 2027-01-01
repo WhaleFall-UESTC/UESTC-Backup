@@ -5,6 +5,7 @@ import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
+import { displayPathError } from '../display-path'
 import { loadTasks, savedSchedules, savesCredential, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
@@ -15,6 +16,7 @@ import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
 import TaskActionsDialog from '../components/TaskActionsDialog.vue'
 import DeleteTaskDialog from '../components/DeleteTaskDialog.vue'
+import MissingRepositoryDialog from '../components/MissingRepositoryDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
 let credentialRefresh: number | undefined
@@ -28,7 +30,7 @@ onUnmounted(() => window.clearInterval(credentialRefresh))
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
   if (!q) return tasks.value
-  return tasks.value.filter((t) => [t.name, t.source, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
+  return tasks.value.filter((t) => [t.name, t.source, t.destination, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
 })
 
 // 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交
@@ -37,7 +39,7 @@ function updateTaskQuery(event: Event) {
 }
 
 function busyTip() {
-  notify('warn', '有作业正在进行', '等它结束再来。')
+  notify('warn', '有作业正在进行', '请在作业结束后重试')
 }
 
 function retryTasks() {
@@ -58,7 +60,7 @@ async function askBackup(t: Task) {
         const targets = await api.listRemoteRepositories()
         if (owner !== activeTarget.value) return
         if (!targets.includes(t.destination)) {
-          notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
+          notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号')
           return
         }
       } catch (e) {
@@ -80,16 +82,26 @@ async function askBackup(t: Task) {
   }
 }
 
-async function startBackup(t: Task, password: string) {
+async function startBackup(t: Task, password: string, recreate = false) {
   const owner = activeTarget.value
+  const start = recreate ? api.recreateLocalRepository : api.startBackup
   try {
-    await api.startBackup(t, password, savesCredential(t))
+    await start(t, password, savesCredential(t))
   } catch (e) {
     if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
+    } else if (!recreate && e instanceof ApiError && e.code === ErrCode.LocalRepositoryMissing) {
+      openModal(MissingRepositoryDialog, {
+        destination: t.destination,
+        onConfirm: () => {
+          closeModal()
+          if (owner === activeTarget.value) void startBackup(t, password, true)
+        },
+      })
     } else {
-      notify('fail', '备份失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
+      const message = e instanceof Error ? e.message : String(e)
+      notify('fail', '备份失败', `「${t.name}」：${displayPathError(message)}`)
     }
   }
 }
@@ -195,7 +207,7 @@ function cancelRunning() {
         @keydown.enter="openEditor()"
       >
         <span class="entry-icon violet"><svg class="ico"><use href="#i-archive" /></svg></span>
-        <span class="entry-text"><h2>备份</h2><p>把目录备份到指定的位置。</p></span>
+        <span class="entry-text"><h2>备份</h2></span>
         <span class="btn sm primary"><svg class="ico sm"><use href="#i-plus" /></svg>创建</span>
       </div>
       <div
@@ -206,7 +218,7 @@ function cancelRunning() {
         @keydown.enter="currentPage = 'restore'"
       >
         <span class="entry-icon sky"><svg class="ico"><use href="#i-restore" /></svg></span>
-        <span class="entry-text"><h2>还原</h2><p>从任意一份归档里找回文件。</p></span>
+        <span class="entry-text"><h2>还原</h2></span>
         <span class="btn sm secondary"><svg class="ico sm"><use href="#i-arrow-right" /></svg>开始</span>
       </div>
     </div>
@@ -214,7 +226,7 @@ function cancelRunning() {
     <div v-if="tasksError" class="card panel">
       <div class="panel-title">任务文件读不出来</div>
       <p class="error-text">{{ tasksError }}</p>
-      <p class="hint">任务文件可能已损坏，修复后再重试。</p>
+      <p class="hint">请检查任务文件后重试</p>
       <div class="form-actions end spaced-top">
         <button type="button" class="btn secondary" @click="retryTasks">重试</button>
       </div>
@@ -257,7 +269,6 @@ function cancelRunning() {
       <div class="empty-icon"><svg class="ico"><use href="#i-archive" /></svg></div>
       <div>
         <h3>还没有任务</h3>
-        <p>先建一个，告诉它备份哪个目录、归档放在哪。</p>
       </div>
       <span class="btn primary" role="link" tabindex="0" @click="openEditor()">
         <svg class="ico sm"><use href="#i-plus" /></svg>新建一个

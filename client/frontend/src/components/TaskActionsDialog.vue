@@ -20,12 +20,12 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
         <div class="action-grid">
           <button type="button" class="action" @click="$emit('restore')">
             <svg class="ico"><use href="#i-restore" /></svg>
-            <span class="action-text"><template v-if="targetKind(task) === 'archive'"><strong>还原</strong><span>从这个任务的归档里找回文件。</span></template>
+            <span class="action-text"><template v-if="targetKind(task) === 'archive'"><strong>还原</strong></template>
               <strong v-else>{{ targetKind(task) === 'remote_repository' ? '打开远端仓库' : '打开本地仓库' }}</strong></span>
           </button>
           <button type="button" class="action danger" @click="$emit('delete')">
             <svg class="ico"><use href="#i-trash" /></svg>
-            <span class="action-text"><strong>删除</strong><span v-if="targetKind(task) === 'archive'">删除任务，并可选择删除归档文件。</span></span>
+            <span class="action-text"><strong>删除</strong><span v-if="targetKind(task) === 'archive'">可同时删除归档文件</span></span>
           </button>
         </div>
       </div>
@@ -34,7 +34,7 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
         <div class="action-grid">
           <button type="button" class="action" @click="$emit('verify')">
             <svg class="ico"><use href="#i-shield" /></svg>
-            <span class="action-text"><strong>校验备份</strong><span>检查归档是否完好。</span></span>
+            <span class="action-text"><strong>校验备份</strong></span>
           </button>
         </div>
       </div>
@@ -43,7 +43,7 @@ defineEmits<{ restore: []; delete: []; verify: []; history: []; close: [] }>()
         <div class="action-grid">
           <button type="button" class="action" @click="$emit('history')">
             <svg class="ico"><use href="#i-clock" /></svg>
-            <span class="action-text"><strong>运行记录</strong><span>这个任务历次运行的结果。</span></span>
+            <span class="action-text"><strong>运行记录</strong></span>
           </button>
         </div>
       </div>

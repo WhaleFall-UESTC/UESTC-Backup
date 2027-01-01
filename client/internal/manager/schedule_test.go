@@ -19,8 +19,8 @@ func TestScheduleSettings(t *testing.T) {
 		unit string
 		wait time.Duration
 	}{{"hour", time.Hour}, {"day", 24 * time.Hour}, {"week", 7 * 24 * time.Hour}} {
-		task := tasks.Task{Name: tc.unit, Source: t.TempDir(), Destination: t.TempDir(),
-			TargetKind: tasks.TargetLocal, Algorithm: "none", Schedule: &tasks.Schedule{Interval: tc.unit}}
+		task := sampleTask(t, tc.unit)
+		task.Schedule = &tasks.Schedule{Interval: tc.unit}
 		first := time.Now()
 		if err := AddTask(task); err != nil {
 			t.Fatal(err)
@@ -43,11 +43,6 @@ func TestScheduleSettings(t *testing.T) {
 		if err != nil || list[tasks.Find(list, task.Name)].Schedule.NextRun != saved.Schedule.NextRun {
 			t.Fatalf("editing moved the next run: %v, %v", list, err)
 		}
-	}
-	archive := sampleTask(t, "archive")
-	archive.Schedule = &tasks.Schedule{Interval: "hour"}
-	if err := AddTask(archive); err == nil {
-		t.Fatal("AddTask accepted a schedule for an archive")
 	}
 }
 

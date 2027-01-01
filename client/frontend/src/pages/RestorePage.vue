@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import * as api from '../api'
 import type { ArchiveInfo, Task } from '../api'
 import { account } from '../store/account'
 import { displayPath, targetKind, targetLabels } from '../task-target'
+import { copyFullPath } from '../display-path'
 import { currentPage, restoreTaskID } from '../store/nav'
 import { tasks } from '../store/tasks'
 import { currentJob } from '../store/jobs'
@@ -15,26 +16,28 @@ import RemoteTarget from '../components/RemoteTarget.vue'
 import DeleteVersionDialog from '../components/DeleteVersionDialog.vue'
 import { closeModal, modalBusy, openModal } from '../store/modal'
 
+const visible = computed(() => currentPage.value === 'restore')
 const {
   view, step, steps, stepIndex, archive, repository, originalSource, destination, versionID, versions, verifyStatus,
   loading: processing, password, passwordError, records, treeError, where, target, targetError, conflict,
   remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
   displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
   canOpenSource, openArchive, openRepository, openRemote, backToSources, selectFiles,
-  next, prev, goStep, retryPassword, again, cancel, showRunning, resumeFinished,
-} = useRestoreFlow((dst) => window.confirm('还原会覆盖 ' + dst + ' 中的同名文件。继续还原？'))
+  next, prev, goStep, retryPassword, again, cancel, showRunning,
+} = useRestoreFlow((dst) => window.confirm(`还原会覆盖 ${displayPath(dst)} 中的同名文件\n继续还原？`), visible)
 
 const choosing = ref(false)
 const loading = computed(() => processing.value || choosing.value)
 const targetIcons = { archive: '#i-archive', local_repository: '#i-folder', remote_repository: '#i-database' }
 const taskInfo = ref<Record<string, ArchiveInfo | string>>({})
 const conflicts = [
-  { value: 2, label: '跳过', description: '目标里已有的文件不动，只写入没有的。' },
-  { value: 1, label: '覆盖', description: '目标里的同名文件会被归档里的盖掉。' },
-  { value: 3, label: '改名另存', description: '同名文件另存为新名字，比如 说明.1.md。' },
-  { value: 0, label: '目标非空就停', description: '目标目录里已经有文件时不还原，直接报错。' },
+  { value: 2, label: '跳过', description: '只写入目标中没有的文件' },
+  { value: 1, label: '覆盖', description: '替换目标中的同名文件' },
+  { value: 3, label: '改名另存', description: '另存为新文件，例如 说明.1.md' },
+  { value: 0, label: '目标非空就停', description: '' },
 ]
 
+const displayedTarget = computed(() => displayPath(destination.value))
 const result = computed(() => displayJob.value?.result ?? null)
 const progressPct = computed(() => {
   const j = displayJob.value
@@ -90,7 +93,7 @@ function openTask(task: Task) {
   if (choosing.value) return
   const kind = targetKind(task)
   if (kind === 'remote_repository' && account.value && !account.value.targets.includes(task.destination)) {
-    notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号。')
+    notify('warn', '当前账号无权使用此仓库', '请在左下角切换账号')
     return
   }
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
@@ -153,14 +156,13 @@ watch(tasks, () => {
   }
 }, { immediate: true })
 
-onMounted(() => {
-  const requestedTaskID = restoreTaskID.value
+watch([visible, restoreTaskID], ([show, requestedTaskID]) => {
+  if (!show) return
   restoreTaskID.value = ''
-  if (showRunning()) return
+  if ((view.value === 'pick' || requestedTaskID) && showRunning()) return
   const task = requestedTaskID && tasks.value.find((item) => item.id === requestedTaskID)
   if (task) openTask(task)
-  else resumeFinished()
-})
+}, { immediate: true })
 </script>
 
 <template>
@@ -169,7 +171,7 @@ onMounted(() => {
       <h2 class="pick-title">从哪里还原？</h2>
       <div v-if="currentJob" class="alert tone-info">
         <svg class="ico"><use href="#i-restore" /></svg>
-        <div>{{ currentJob.kind === 'restore' ? '有一份归档正在还原。' : '有作业正在运行，等它结束再选择归档。' }}</div>
+        <div>{{ currentJob.kind === 'restore' ? '正在还原备份' : '请等作业结束后选择备份' }}</div>
         <button v-if="currentJob.kind === 'restore'" type="button" class="btn sm ghost" @click="showRunning">查看进度</button>
       </div>
       <div v-if="tasks.length" class="pick-list">
@@ -187,7 +189,7 @@ onMounted(() => {
           <span class="entry-icon sky"><svg class="ico"><use :href="targetIcons[targetKind(task)]" /></svg></span>
           <span class="entry-text">
             <h3>{{ task.name }}<span v-if="task.encrypted" class="tag">已加密</span></h3>
-            <p class="path" :title="displayPath(task.destination)">{{ displayPath(task.destination) }}</p>
+            <p class="path" :title="displayPath(task.destination)" @copy="targetKind(task) !== 'remote_repository' && copyFullPath($event, task.destination)">{{ displayPath(task.destination) }}</p>
             <p class="hint">{{ targetKind(task) === 'archive' ? taskInfoText(task.name) : targetLabels[targetKind(task)] }}</p>
           </span>
           <span class="btn sm primary"><svg class="ico sm"><use href="#i-play" /></svg>{{ targetKind(task) === 'remote_repository' ? '打开' : '开始' }}</span>
@@ -197,15 +199,15 @@ onMounted(() => {
       <div class="pick-list">
         <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseSource('archive')">
           <span class="entry-icon"><svg class="ico"><use href="#i-archive" /></svg></span>
-          <span class="entry-text"><strong>从 .dbkp 文件还原</strong><span class="hint block">选择归档文件</span></span>
+          <span class="entry-text"><strong>从 .dbkp 文件还原</strong></span>
         </button>
         <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="chooseSource('repository')">
           <span class="entry-icon"><svg class="ico"><use href="#i-folder" /></svg></span>
-          <span class="entry-text"><strong>从本地仓库还原</strong><span class="hint block">选择仓库目录</span></span>
+          <span class="entry-text"><strong>从本地仓库还原</strong></span>
         </button>
         <button type="button" class="card pick hoverable restore-source" :disabled="loading" @click="openRemote()">
           <span class="entry-icon"><svg class="ico"><use href="#i-database" /></svg></span>
-          <span class="entry-text"><strong>从远端仓库还原</strong><span class="hint block">{{ account ? '选择当前账号的仓库' : '登录并选择仓库' }}</span></span>
+          <span class="entry-text"><strong>从远端仓库还原</strong></span>
         </button>
       </div>
     </div>
@@ -241,7 +243,7 @@ onMounted(() => {
     <form autocomplete="off" @submit.prevent @keydown="onKeydown">
       <section v-if="repository" v-show="step === 'version'" class="flow-body">
         <h2 class="page-title">选择仓库版本</h2>
-        <p class="path" :title="displayPath(repository.path)">{{ displayPath(repository.path) }}</p>
+        <p class="path" :title="displayPath(repository.path)" @copy="!remotePath && copyFullPath($event, repository.path)">{{ displayPath(repository.path) }}</p>
         <p v-if="!versions.length" class="hint">暂无备份版本</p>
         <div v-else class="choice-stack version-list" role="group" aria-label="备份版本">
           <label v-for="(version, index) in versions" :key="version.id" class="opt">
@@ -261,15 +263,14 @@ onMounted(() => {
         <p v-if="verifyStatus" role="status" :class="verifyStatus.failed ? 'error-text' : 'hint'">{{ verifyStatus.text }}</p>
       </section>
 
-<section v-show="step === 'password'" class="flow-body">
+      <section v-show="step === 'password'" class="flow-body">
         <h2 class="page-title">口令</h2>
-        <div class="alert tone-info"><svg class="ico"><use href="#i-lock" /></svg><div>{{ repository ? '输入仓库口令，然后选择要还原的版本。' : '这份归档是加密的，要口令才能读取。' }}</div></div>
         <div class="form">
           <div class="form-row">
             <label for="rw-pw">口令</label>
             <div class="field">
               <input id="rw-pw" v-model="password" class="input" :class="{ invalid: !!passwordError }" type="password" autocomplete="off" :aria-invalid="!!passwordError" aria-describedby="rw-pw-error" @input="passwordError = ''; verifyStatus = null" />
-              <span class="hint">口令只在这次还原里用，不保存。</span>
+              <span class="hint">口令仅用于本次还原</span>
               <span v-if="passwordError" id="rw-pw-error" class="field-error" role="alert">{{ passwordError }}</span>
             </div>
           </div>
@@ -288,8 +289,8 @@ onMounted(() => {
         <div class="card panel">
           <div class="panel-title">还原到哪里？</div>
           <div class="choice-stack">
-            <label v-if="originalSource" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span>{{ originalSource }}</span></span></label>
-            <label class="opt"><input v-model="where" type="radio" value="other" /><span class="opt-text"><strong>另选目录</strong><span>还原到别的文件夹，原目录不动。</span></span></label>
+            <label v-if="originalSource" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span @copy="copyFullPath($event, originalSource)">{{ displayPath(originalSource) }}</span></span></label>
+            <label class="opt"><input v-model="where" type="radio" value="other" /><span class="opt-text"><strong>另选目录</strong></span></label>
           </div>
           <div v-if="where === 'other'" class="field">
             <div class="input-group">
@@ -302,7 +303,7 @@ onMounted(() => {
         <div class="card panel">
           <div class="panel-title">遇到已有的文件怎么办？</div>
           <div class="choice-stack">
-            <label v-for="item in conflicts" :key="item.value" class="opt"><input v-model="conflict" type="radio" :value="item.value" /><span class="opt-text"><strong>{{ item.label }}</strong><span>{{ item.description }}</span></span></label>
+            <label v-for="item in conflicts" :key="item.value" class="opt"><input v-model="conflict" type="radio" :value="item.value" /><span class="opt-text"><strong>{{ item.label }}</strong><span v-if="item.description">{{ item.description }}</span></span></label>
           </div>
         </div>
       </section>
@@ -320,7 +321,7 @@ onMounted(() => {
         <template v-if="running">
           <div class="result-head">
             <span class="result-badge run"><span class="spinner"></span></span>
-            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="destination">{{ destination }}</p></div>
+            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="displayedTarget" @copy="copyFullPath($event, destination)">{{ displayedTarget }}</p></div>
           </div>
           <div class="result-stats">
             <p><span class="label">当前步骤</span><span class="value">{{ starting ? (verifying ? '正在准备校验…' : '正在准备还原…') : displayJob?.phase ? phaseLine(displayJob) : '正在校验备份…' }}</span></p>
@@ -339,20 +340,22 @@ onMounted(() => {
             <div class="result-stats">
               <p><span class="label">还原了</span><span class="value">{{ result.files }} 个文件，{{ fmtSize(result.bytes) }}</span></p>
               <p><span class="label">用时</span><span class="value">{{ fmtDur(result.duration / 1e9) }}</span></p>
-              <p><span class="label">还原到</span><span class="value path" :title="destination">{{ destination }}</span></p>
+              <p><span class="label">还原到</span><span class="value path" :title="displayedTarget" @copy="copyFullPath($event, destination)">{{ displayedTarget }}</span></p>
             </div>
             <dl v-if="result.skipped || result.renamed || unsupported.length" class="result-list">
-              <div v-if="result.skipped"><dt>跳过 {{ result.skipped }} 个</dt><dd>目标里已有的文件没有改动。</dd></div>
-              <div v-if="result.renamed"><dt>改名另存 {{ result.renamed }} 个</dt><dd>同名文件另存为新名字。</dd></div>
-              <div v-for="path in unsupported" :key="path"><dt>没能还原</dt><dd>{{ path }}<span class="hint block">符号链接，这个版本还原不了</span></dd></div>
+              <div v-if="result.skipped"><dt>跳过 {{ result.skipped }} 个</dt><dd>保留目标中的同名文件</dd></div>
+              <div v-if="result.renamed"><dt>改名另存 {{ result.renamed }} 个</dt><dd>同名文件已另存</dd></div>
+              <div v-for="path in unsupported" :key="path"><dt>没能还原</dt><dd>{{ displayPath(path) }}<span class="hint block">当前版本不支持还原符号链接</span></dd></div>
             </dl>
           </template>
           <p v-else-if="displayJob.state === 'failed'" class="error-text result-note">{{ result?.message || '还原失败' }}</p>
-          <p v-else class="hint result-note">已取消「{{ restoreName }}」的还原。</p>
           <div class="form-actions end spaced-top">
-            <button v-if="canRetryPassword" type="button" class="btn secondary" @click="retryPassword">重新输入口令</button>
-            <button type="button" class="btn secondary" @click="again">{{ displayJob.state === 'done' ? '再还原一次' : '返回调整' }}</button>
-            <button type="button" class="btn primary" @click="goHome">返回首页</button>
+            <button v-if="displayJob.state === 'done'" type="button" class="btn primary" @click="backToSources">返回还原页面</button>
+            <template v-else>
+              <button v-if="canRetryPassword" type="button" class="btn secondary" @click="retryPassword">重新输入口令</button>
+              <button type="button" class="btn secondary" @click="again">返回调整</button>
+              <button type="button" class="btn primary" @click="goHome">返回首页</button>
+            </template>
           </div>
         </template>
         <p v-else class="muted">正在准备还原…</p>

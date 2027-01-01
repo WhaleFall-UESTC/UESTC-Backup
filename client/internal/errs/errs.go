@@ -22,6 +22,7 @@ const (
 	PartialBackup
 	JobBusy
 	RemoteLoginRequired
+	LocalRepositoryMissing
 )
 
 var phrases = map[Code]string{
@@ -36,7 +37,8 @@ var phrases = map[Code]string{
 	PartialBackup:      "backup skipped files",
 	JobBusy:            "another job is running",
 
-	RemoteLoginRequired: "请重新登录远端服务",
+	RemoteLoginRequired:    "请重新登录远端服务",
+	LocalRepositoryMissing: "找不到本地备份仓库",
 }
 
 // String 返回类别的固定说法。

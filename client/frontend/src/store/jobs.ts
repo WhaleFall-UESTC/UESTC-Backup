@@ -4,6 +4,7 @@ import { activeTarget } from './account'
 import * as api from '../api'
 import type { Snapshot } from '../api'
 import { fmtSize, fmtDur, kindLabel } from '../format'
+import { displayPathError } from '../display-path'
 import { loadTasks, recordRun, tasks } from './tasks'
 import { loadHistory } from './history'
 import { notify } from './notices'
@@ -59,26 +60,26 @@ function announce(s: Snapshot) {
   const r = s.result
   if (s.state === 'cancelled') {
     const detail = s.task ? `已取消${subject}的${kind}` : `已取消${kind}作业`
-    const suffix = s.kind === 'backup' ? '，没有留下半截归档。' : '。'
-    notify('cancel', `${kind}已取消`, detail + suffix)
+    notify('cancel', `${kind}已取消`, detail)
     return
   }
   if (!r) return
-  const excluded = r.excluded?.length ? `主动排除 ${r.excluded.length} 项。` : ''
+  const excluded = r.excluded?.length ? `排除 ${r.excluded.length} 项` : ''
   if (r.skipped > 0 && s.state === 'done') {
-    const detail = s.kind === 'backup' ? `有 ${r.skipped} 项读取失败。` : `跳过了 ${r.skipped} 个文件。`
-    notify('warn', `${kind}完成，有跳过`, `${subject}${detail}${excluded}`, r.skips, r.excluded)
+    const detail = s.kind === 'backup' ? `${r.skipped} 项读取失败` : `跳过 ${r.skipped} 个文件`
+    notify('warn', `${kind}完成，有跳过`, [`${subject}：${detail}`, excluded].filter(Boolean).join('，'), r.skips, r.excluded)
   } else if (r.code !== 0) {
-    notify('fail', `${kind}失败`, `${subject}：${r.message}${excluded}`, r.skips, r.excluded)
+    notify('fail', `${kind}失败`, [`${subject}：${displayPathError(r.message ?? '')}`, excluded].filter(Boolean).join('，'), r.skips, r.excluded)
   } else if (r.retention_warning) {
-    notify('warn', '备份完成，清理未完成', `${subject}已删除 ${r.expired_versions ?? 0} 版。${r.retention_warning}${excluded}`, undefined, r.excluded)
+    notify('warn', '备份完成，清理未完成', [`${subject}已删除 ${r.expired_versions ?? 0} 版`, r.retention_warning, excluded].filter(Boolean).join('，'), undefined, r.excluded)
   } else if (r.message) {
-    notify('warn', `${kind}完成，但记录未保存`, `${r.message}${excluded}`, undefined, r.excluded)
+    notify('warn', `${kind}完成，但记录未保存`, [r.message, excluded].filter(Boolean).join('，'), undefined, r.excluded)
   } else {
     const title = s.kind === 'backup' ? '备份完成' : s.kind === 'verify' ? '校验通过' : '还原完成'
-    const upload = r.uploaded_manifests ? `上传 ${r.uploaded_blocks ?? 0} 个数据块、${r.uploaded_manifests} 份版本清单。` : ''
-    const expired = r.expired_versions ? `已删除 ${r.expired_versions} 个到期版本。` : ''
-    notify('ok', title, `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}。${upload}${expired}${excluded}`, undefined, r.excluded)
+    const upload = r.uploaded_manifests ? `上传 ${r.uploaded_blocks ?? 0} 个数据块、${r.uploaded_manifests} 份版本清单` : ''
+    const expired = r.expired_versions ? `已删除 ${r.expired_versions} 个到期版本` : ''
+    const detail = `${subject}：${r.files} 个文件，${fmtSize(r.bytes)}，用时 ${fmtDur(r.duration / 1e9)}`
+    notify('ok', title, [detail, upload, expired, excluded].filter(Boolean).join('，'), undefined, r.excluded)
   }
 }
 
@@ -89,7 +90,7 @@ export function initJobs() {
   if (inited) return
   inited = true
   EventsOn('schedule:error', (message: string, owner: string) => {
-    if (owner === activeTarget.value) notify('fail', '自动备份无法运行', message)
+    if (owner === activeTarget.value) notify('fail', '自动备份无法运行', displayPathError(message))
   })
   EventsOn('job:progress', apply)
   EventsOn('job:finished', apply)

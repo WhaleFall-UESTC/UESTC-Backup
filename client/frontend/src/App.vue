@@ -12,11 +12,13 @@ import ModalHost from './components/ModalHost.vue'
 import { currentJob } from './store/jobs'
 import { taskByName } from './store/tasks'
 import { initWorkspace } from './store/workspace'
+import { activeTarget } from './store/account'
 import { currentPage, editingName, editorSeq, openEditor, type PageKey } from './store/nav'
 import { notify } from './store/notices'
 import * as api from './api'
 import { ApiError } from './api'
 import { displayPath } from './task-target'
+import { setHomePath } from './display-path'
 import { phaseLine, isIndeterminate, kindLabel } from './format'
 
 const navs = [
@@ -72,6 +74,7 @@ function cancelJob() {
 }
 
 onMounted(() => {
+  api.getAppInfo().then((info) => setHomePath(info.home_dir)).catch(() => {})
   initWorkspace().catch((e) => notify('fail', '账号状态读不出来', e instanceof Error ? e.message : String(e)))
 })
 </script>
@@ -145,7 +148,9 @@ onMounted(() => {
       </header>
 
       <main class="content">
-        <component :is="currentPageComponent" :key="editorSeq" />
+        <KeepAlive include="RestorePage" :key="activeTarget">
+          <component :is="currentPageComponent" :key="currentPage === 'restore' ? 'restore' : editorSeq" />
+        </KeepAlive>
       </main>
     </div>
   </div>

@@ -1,8 +1,9 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, watchPostEffect, type Ref } from 'vue'
 import * as api from './api'
 import { ApiError, ErrCode, type ArchiveInfo, type ArchiveRecord, type Snapshot } from './api'
 import type { ArchiveSelection } from './components/ArchiveTree.vue'
 import { displayPath } from './task-target'
+import { displayPathError } from './display-path'
 import { fmtSize } from './format'
 import { notify } from './store/notices'
 import { currentJob, lastJob } from './store/jobs'
@@ -16,18 +17,16 @@ type Source =
   | { kind: 'archive'; path: string; name: string; source: string; info: ArchiveInfo }
   | { kind: 'local_repository' | 'remote_repository'; repository: Repository; source: string }
 
-let lastRestore: { id: string; remotePath: string } | undefined
-
 const baseName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
-const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error)
+const errorMessage = (error: unknown) => displayPathError(error instanceof Error ? error.message : String(error))
 const errorCode = (error: unknown) => error instanceof ApiError ? error.code : undefined
 const wrongPassword = '口令不对，请重新输入'
 
 function busyTip() {
-  notify('warn', '有作业正在进行', '等它结束再来。')
+  notify('warn', '有作业正在进行', '请等作业结束后重试')
 }
 
-export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
+export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, visible: Ref<boolean>) {
   const source = ref<Source | null>(null)
   const view = ref<View>('pick')
   const step = ref<Step>('files')
@@ -48,6 +47,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
   const remotePickerKey = ref(0)
   const job = ref<{ kind: JobKind; id: string; finished?: Snapshot } | null>(null)
   const logLines = ref<string[]>([])
+  let successShown = false
 
   const archive = computed(() => source.value?.kind === 'archive' ? source.value : null)
   const repository = computed(() => source.value && source.value.kind !== 'archive' ? source.value.repository : null)
@@ -79,6 +79,15 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
   const running = computed(() => starting.value || displayJob.value?.state === 'running')
   const canRetryPassword = computed(() => !!source.value && displayJob.value?.result?.code === ErrCode.WrongPassword)
 
+  watchPostEffect(() => {
+    if (visible.value && view.value === 'progress' && displayJob.value?.state === 'done' && !verifying.value) {
+      successShown = true
+    }
+  })
+  watch(visible, (show) => {
+    if (!show && successShown) backToSources()
+  }, { flush: 'sync' })
+
   function canOpenSource() {
     if (loading.value) return false
     if (!currentJob.value) return true
@@ -94,6 +103,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
   function clearJob() {
     job.value = null
     logLines.value = []
+    successShown = false
   }
 
   function setSource(value: Source | null) {
@@ -244,6 +254,10 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
         const repo = repository.value
         if (!repo || !versionID.value || !canOpenSource()) return
         verifyStatus.value = null
+        if (remotePath.value) {
+          await loadRecords()
+          return
+        }
         await startJob('verify', () => api.startRepositoryVerify(repo.path, versionID.value, password.value))
         return
       }
@@ -312,7 +326,6 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
     } finally {
       loading.value = false
     }
-    if (kind === 'restore') lastRestore = { id, remotePath: remotePath.value }
     job.value.id = id
   }
 
@@ -327,8 +340,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
       return
     }
     const result = snapshot.result
-    const loginPath = remotePath.value || (lastRestore?.id === snapshot.id ? lastRestore.remotePath : '')
-    if (result && handleRemoteLogin(result.code, loginPath, result.message)) return
+    if (result && handleRemoteLogin(result.code, remotePath.value, result.message)) return
     if (job.value.kind === 'restore') {
       job.value.finished = snapshot
       return
@@ -364,19 +376,12 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean) {
     return true
   }
 
-  function resumeFinished() {
-    const snapshot = lastJob.value
-    if (snapshot?.kind !== 'restore' || snapshot.id !== lastRestore?.id) return
-    view.value = 'progress'
-    job.value = { kind: 'restore', id: snapshot.id }
-  }
-
   return {
     view, step, steps, stepIndex, archive, repository, originalSource, destination, versionID, versions, verifyStatus,
     loading, password, passwordError, records, treeError, where, target, targetError, conflict,
     remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
     displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
     canOpenSource, openArchive, openRepository, openRemote, backToSources, selectFiles,
-    next, prev, goStep, retryPassword, again, cancel, showRunning, resumeFinished,
+    next, prev, goStep, retryPassword, again, cancel, showRunning,
   }
 }

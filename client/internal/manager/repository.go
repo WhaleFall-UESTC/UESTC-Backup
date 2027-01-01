@@ -3,6 +3,7 @@ package manager
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"time"
 
 	"client/internal/backup"
@@ -11,21 +12,31 @@ import (
 	"client/internal/tasks"
 )
 
-func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string, spec jobSpec, onResult func(tasks.Task, error, *Result)) (string, error) {
+func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorithm, password string, spec jobSpec, run backupRun) (string, error) {
 	if password == "" {
 		return "", errs.Wrap(errors.New("请输入仓库口令解锁备份"), errs.InvalidArgument)
 	}
 	var store repository.EncryptedStore
 	var err error
-	if t.TargetKind == tasks.TargetRemote {
+	switch {
+	case run.recreateLocal:
+		err = checkLocalRecreation(t)
+	case t.TargetKind == tasks.TargetRemote:
 		store, err = s.openRemote(spec.workspace, t.Destination)
-	} else {
-		store, err = repository.OpenLocal(t.Destination)
+	default:
+		store, err = openLocalForBackup(t, spec.trigger == "manual")
 	}
 	if err != nil {
 		return rejectBackup(spec, err)
 	}
 	return start(spec, func(ctx context.Context, emit func(backup.Progress)) (*Result, error) {
+		if run.recreateLocal {
+			local, err := recreateLocalRepository(ctx, t)
+			if err != nil {
+				return nil, err
+			}
+			store = local
+		}
 		var last backup.Progress
 		excluded, skips, err := backup.PackRepository(ctx, store, t.Source, t.Filter, backup.PackOptions{
 			Algorithm: algo, Password: password, RequireExistingRepository: spec.trigger != "manual", Progress: func(p backup.Progress) {
@@ -33,9 +44,7 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 				emit(p)
 			}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips), Excluded: excluded}
-		if errors.Is(err, errs.ErrWrongPassword) {
-			err = errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
-		}
+		err = repositoryBackupError(t, err)
 		if remote, ok := store.(*repository.Remote); ok {
 			result.UploadedBlocks = remote.UploadedBlocks
 			result.UploadedManifests = remote.UploadedManifests
@@ -45,11 +54,26 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 			result.Bytes = last.DoneBytes
 		}
 		result.applyRetention(ctx, store, t.Retention, password, err)
-		if onResult != nil {
-			onResult(t, err, result)
+		if run.onResult != nil {
+			run.onResult(t, err, result)
 		}
 		return result, err
 	})
+}
+
+func repositoryBackupError(t tasks.Task, err error) error {
+	if errors.Is(err, errs.ErrWrongPassword) {
+		return errs.Wrap(errors.New("仓库口令无效，请重新解锁后重试"), errs.WrongPassword)
+	}
+	if t.TargetKind == tasks.TargetLocal {
+		switch {
+		case errors.Is(err, errs.ErrCorrupted):
+			return localError(t.Destination, errs.Corrupted, "本地备份仓库已损坏")
+		case errors.Is(err, fs.ErrPermission) && !errors.Is(err, errs.ErrPartialBackup):
+			return localRepositoryPermission(t.Destination)
+		}
+	}
+	return err
 }
 
 // 主动排除不算漏读，清理失败也不改变已经提交的备份结果
