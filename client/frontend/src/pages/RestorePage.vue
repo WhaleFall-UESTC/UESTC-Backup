@@ -18,7 +18,7 @@ import { closeModal, modalBusy, openModal } from '../store/modal'
 
 const visible = computed(() => currentPage.value === 'restore')
 const {
-  view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
+  view, step, steps, stepIndex, archive, repository, originalSource, destination, versionID, versions, verifyStatus,
   loading: processing, password, passwordError, records, treeError, where, target, targetError, conflict,
   remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
   displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,
@@ -37,8 +37,7 @@ const conflicts = [
   { value: 0, label: '目标非空就停', description: '' },
 ]
 
-const targetPath = computed(() => (where.value === 'original' ? archive.value?.source : target.value) ?? '')
-const displayedTarget = computed(() => displayPath(targetPath.value))
+const displayedTarget = computed(() => displayPath(destination.value))
 const result = computed(() => displayJob.value?.result ?? null)
 const progressPct = computed(() => {
   const j = displayJob.value
@@ -98,7 +97,7 @@ function openTask(task: Task) {
     return
   }
   if (kind === 'archive') void openArchive(task.destination, task.source, task.name)
-  else void openRepository(task.destination, kind === 'remote_repository')
+  else void openRepository(task.destination, kind === 'remote_repository', task.source)
 }
 
 async function chooseSource(kind: 'archive' | 'repository') {
@@ -290,7 +289,7 @@ watch([visible, restoreTaskID], ([show, requestedTaskID]) => {
         <div class="card panel">
           <div class="panel-title">还原到哪里？</div>
           <div class="choice-stack">
-            <label v-if="archive?.source" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span @copy="copyFullPath($event, archive.source)">{{ displayPath(archive.source) }}</span></span></label>
+            <label v-if="originalSource" class="opt"><input v-model="where" type="radio" value="original" /><span class="opt-text"><strong>原位置</strong><span @copy="copyFullPath($event, originalSource)">{{ displayPath(originalSource) }}</span></span></label>
             <label class="opt"><input v-model="where" type="radio" value="other" /><span class="opt-text"><strong>另选目录</strong></span></label>
           </div>
           <div v-if="where === 'other'" class="field">
@@ -322,7 +321,7 @@ watch([visible, restoreTaskID], ([show, requestedTaskID]) => {
         <template v-if="running">
           <div class="result-head">
             <span class="result-badge run"><span class="spinner"></span></span>
-            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="displayedTarget" @copy="copyFullPath($event, targetPath)">{{ displayedTarget }}</p></div>
+            <div><p class="result-title">正在{{ verifying ? '校验' : '还原' }}「{{ restoreName }}」</p><p v-if="!verifying" class="result-sub path" :title="displayedTarget" @copy="copyFullPath($event, destination)">{{ displayedTarget }}</p></div>
           </div>
           <div class="result-stats">
             <p><span class="label">当前步骤</span><span class="value">{{ starting ? (verifying ? '正在准备校验…' : '正在准备还原…') : displayJob?.phase ? phaseLine(displayJob) : '正在校验备份…' }}</span></p>
@@ -341,7 +340,7 @@ watch([visible, restoreTaskID], ([show, requestedTaskID]) => {
             <div class="result-stats">
               <p><span class="label">还原了</span><span class="value">{{ result.files }} 个文件，{{ fmtSize(result.bytes) }}</span></p>
               <p><span class="label">用时</span><span class="value">{{ fmtDur(result.duration / 1e9) }}</span></p>
-              <p><span class="label">还原到</span><span class="value path" :title="displayedTarget" @copy="copyFullPath($event, targetPath)">{{ displayedTarget }}</span></p>
+              <p><span class="label">还原到</span><span class="value path" :title="displayedTarget" @copy="copyFullPath($event, destination)">{{ displayedTarget }}</span></p>
             </div>
             <dl v-if="result.skipped || result.renamed || unsupported.length" class="result-list">
               <div v-if="result.skipped"><dt>跳过 {{ result.skipped }} 个</dt><dd>保留目标中的同名文件</dd></div>

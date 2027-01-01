@@ -15,7 +15,7 @@ type JobKind = 'restore' | 'verify'
 type Repository = Awaited<ReturnType<typeof api.openLocalRepository>>
 type Source =
   | { kind: 'archive'; path: string; name: string; source: string; info: ArchiveInfo }
-  | { kind: 'local_repository' | 'remote_repository'; repository: Repository }
+  | { kind: 'local_repository' | 'remote_repository'; repository: Repository; source: string }
 
 const baseName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 const errorMessage = (error: unknown) => displayPathError(error instanceof Error ? error.message : String(error))
@@ -51,6 +51,8 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
 
   const archive = computed(() => source.value?.kind === 'archive' ? source.value : null)
   const repository = computed(() => source.value && source.value.kind !== 'archive' ? source.value.repository : null)
+  const originalSource = computed(() => source.value?.source ?? '')
+  const destination = computed(() => where.value === 'original' ? originalSource.value : target.value.trim())
   const remotePath = computed(() => source.value?.kind === 'remote_repository' ? source.value.repository.path : '')
   const versions = computed(() => [...(repository.value?.versions ?? [])].sort(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id),
@@ -114,7 +116,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
     versionID.value = versions.value[0]?.id ?? ''
     target.value = ''
     targetError.value = ''
-    where.value = archive.value?.source ? 'original' : 'other'
+    where.value = value?.source ? 'original' : 'other'
     conflict.value = settings.value.restore_conflict
     remoteTarget.value = ''
     remoteLoginPath.value = ''
@@ -158,12 +160,12 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
     }
   }
 
-  async function openRepository(path: string, remote = false) {
+  async function openRepository(path: string, remote = false, original = '') {
     if (!path || !canOpenSource()) return
     loading.value = true
     try {
       const info = remote ? await api.openRemoteRepository(path) : await api.openLocalRepository(path)
-      setSource({ kind: remote ? 'remote_repository' : 'local_repository', repository: info })
+      setSource({ kind: remote ? 'remote_repository' : 'local_repository', repository: info, source: original })
     } catch (e) {
       if (!handleRemoteLogin(errorCode(e), remote ? path : '', errorMessage(e))) {
         notify('fail', '无法打开仓库', errorMessage(e))
@@ -201,8 +203,9 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
     }
 
     const key = password.value
+    const original = source.value?.source ?? ''
     setSource(null)
-    await openRepository(path, true)
+    await openRepository(path, true, original)
     if (remotePath.value === path && versionID.value) {
       password.value = key
       step.value = 'version'
@@ -287,9 +290,11 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
 
   async function startRestore(selected: Source) {
     if (!canOpenSource()) return
-    const dst = selected.kind === 'archive' && where.value === 'original' ? selected.source : target.value.trim()
+    const dst = destination.value
     if (!dst) {
-      targetError.value = where.value === 'original' ? '这份归档没有记录原位置，请另选目录' : '请选择目标目录'
+      targetError.value = where.value === 'original'
+        ? (selected.kind === 'archive' ? '这份归档没有记录原位置，请另选目录' : '这个任务没有记录原位置，请另选目录')
+        : '请选择目标目录'
       return
     }
     if (conflict.value === 1 && !confirmOverwrite(dst)) return
@@ -372,7 +377,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
   }
 
   return {
-    view, step, steps, stepIndex, archive, repository, versionID, versions, verifyStatus,
+    view, step, steps, stepIndex, archive, repository, originalSource, destination, versionID, versions, verifyStatus,
     loading, password, passwordError, records, treeError, where, target, targetError, conflict,
     remoteTarget, remotePath, remoteLoginPath, remotePickerKey, restoreName, deleteRemoteVersion,
     displayJob, starting, running, verifying, jobId, logLines, canRetryPassword,

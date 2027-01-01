@@ -92,8 +92,8 @@ async function finish(id: string, kind: string, state: string, code = 0) {
   await new Promise<void>((resolve) => setImmediate(resolve))
 }
 
-async function chooseVersion(flow: ReturnType<typeof wizard>, path = local) {
-  await flow.openRepository(path, path === remote)
+async function chooseVersion(flow: ReturnType<typeof wizard>, path = local, original = '') {
+  await flow.openRepository(path, path === remote, original)
   assert.equal(flow.step.value, 'password')
   flow.password.value = 'pass'
   await flow.next()
@@ -267,6 +267,70 @@ test('空仓库停在空版本列表，即使继续也不启动校验', async ()
   assert.deepEqual(flow.versions.value, [])
   await flow.next()
   assert.equal(flow.view.value, 'flow')
+})
+
+for (const [label, path] of [['本地仓库', local], ['远端仓库', remote]] as const) {
+  test(label + '任务默认还原到原位置，切到另选目录时使用手选路径', async () => {
+    const confirmed: string[] = []
+    const requests: unknown[][] = []
+    app.StartRepositoryRestore = async (...args) => {
+      requests.push(args)
+      return { code: 0, job_id: 'restore' }
+    }
+    const flow = wizard((dst) => {
+      confirmed.push(dst)
+      return true
+    })
+    await chooseVersion(flow, path, 'D:/docs')
+    await flow.next()
+    await finish('verify', 'verify', 'done')
+    assert.equal(flow.step.value, 'files')
+    flow.selectFiles({ only, files: 1, bytes: 42 })
+    await flow.next()
+    assert.equal(flow.step.value, 'options')
+    assert.equal(flow.originalSource.value, 'D:/docs')
+    assert.equal(flow.where.value, 'original')
+    assert.equal(flow.destination.value, 'D:/docs')
+    flow.conflict.value = 1
+    await flow.next()
+    assert.deepEqual(confirmed, ['D:/docs'])
+    assert.equal(flow.destination.value, 'D:/docs')
+    await finish('restore', 'restore', 'done')
+    assert.equal(flow.displayJob.value?.state, 'done')
+    assert.equal(flow.destination.value, 'D:/docs')
+    flow.again()
+    flow.where.value = 'other'
+    flow.target.value = ' D:/other '
+    assert.equal(flow.destination.value, 'D:/other')
+    await flow.next()
+    assert.deepEqual(requests, [
+      [path, 'new', { dst: 'D:/docs', password: 'pass', conflict: 1, only }],
+      [path, 'new', { dst: 'D:/other', password: 'pass', conflict: 1, only }],
+    ])
+  })
+}
+
+test('直接打开仓库时不提供原位置，从任务切回也清除旧原位置', async () => {
+  const flow = wizard()
+  await flow.openRepository(local, false, 'D:/docs')
+  assert.equal(flow.originalSource.value, 'D:/docs')
+  assert.equal(flow.where.value, 'original')
+  await flow.openRepository(local)
+  assert.equal(flow.originalSource.value, '')
+  assert.equal(flow.where.value, 'other')
+  await flow.openRepository(remote, true)
+  assert.equal(flow.originalSource.value, '')
+  assert.equal(flow.where.value, 'other')
+})
+
+test('远端仓库任务删除版本刷新后保留原位置', async () => {
+  const flow = wizard()
+  await chooseVersion(flow, remote, 'D:/docs')
+  app.OpenRemoteRepository = async (path) => ({ ...repository(path), versions: versions.slice(0, 1) })
+  await flow.deleteRemoteVersion('new')
+  assert.equal(flow.step.value, 'version')
+  assert.equal(flow.originalSource.value, 'D:/docs')
+  assert.equal(flow.where.value, 'original')
 })
 
 test('仓库只认领当前作业，取消后留在版本，校验通过后按选定版本还原', async () => {
