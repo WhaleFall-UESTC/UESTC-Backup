@@ -187,3 +187,20 @@ test('有定时计划的任务沿用立即备份口令框', async () => {
   assert.match(manual, /开始备份/)
   assert.doesNotMatch(manual, /凭据管理器|type="checkbox"/)
 })
+
+test('缺失仓库弹窗显示目标、重建后果和两个可选操作', async () => {
+  const dialog = (await server.ssrLoadModule('/src/components/MissingRepositoryDialog.vue')).default
+  const { setHomePath } = await server.ssrLoadModule('/src/display-path.ts')
+  const home = 'C:\\Users\\Alice'
+  setHomePath(home)
+  try {
+    const html = await renderToString(createSSRApp(dialog, { destination: home + '\\Backup' }))
+    assert.match(html, /找不到本地备份仓库/)
+    assert.match(html, /~\\Backup/)
+    assert.doesNotMatch(html, /Users/)
+    assert.match(html, /旧版本也会丢失/)
+    assert.match(html, />取消<\/button>.*>新建仓库并备份<\/button>/s)
+  } finally {
+    setHomePath('')
+  }
+})

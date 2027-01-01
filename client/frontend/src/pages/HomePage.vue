@@ -5,6 +5,7 @@ import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
+import { displayPathError } from '../display-path'
 import { loadTasks, savedSchedules, savesCredential, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
@@ -15,6 +16,7 @@ import TaskTable from '../components/TaskTable.vue'
 import PasswordDialog from '../components/PasswordDialog.vue'
 import TaskActionsDialog from '../components/TaskActionsDialog.vue'
 import DeleteTaskDialog from '../components/DeleteTaskDialog.vue'
+import MissingRepositoryDialog from '../components/MissingRepositoryDialog.vue'
 
 const homeView = ref<'list' | 'details'>('list')
 let credentialRefresh: number | undefined
@@ -80,16 +82,26 @@ async function askBackup(t: Task) {
   }
 }
 
-async function startBackup(t: Task, password: string) {
+async function startBackup(t: Task, password: string, recreate = false) {
   const owner = activeTarget.value
+  const start = recreate ? api.recreateLocalRepository : api.startBackup
   try {
-    await api.startBackup(t, password, savesCredential(t))
+    await start(t, password, savesCredential(t))
   } catch (e) {
     if (owner !== activeTarget.value) return
     if (e instanceof ApiError && e.code === ErrCode.JobBusy) {
       busyTip()
+    } else if (!recreate && e instanceof ApiError && e.code === ErrCode.LocalRepositoryMissing) {
+      openModal(MissingRepositoryDialog, {
+        destination: t.destination,
+        onConfirm: () => {
+          closeModal()
+          if (owner === activeTarget.value) void startBackup(t, password, true)
+        },
+      })
     } else {
-      notify('fail', '备份失败', `「${t.name}」：${e instanceof Error ? e.message : e}`)
+      const message = e instanceof Error ? e.message : String(e)
+      notify('fail', '备份失败', `「${t.name}」：${displayPathError(message)}`)
     }
   }
 }
