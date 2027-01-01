@@ -747,6 +747,7 @@ export namespace tasks {
 	    retention: repository.Retention;
 	    filter?: backup.Filter;
 	    schedule?: Schedule;
+	    realtime?: boolean;
 
 	    static createFrom(source: any = {}) {
 	        return new Task(source);
@@ -764,6 +765,7 @@ export namespace tasks {
 	        this.retention = this.convertValues(source["retention"], repository.Retention);
 	        this.filter = this.convertValues(source["filter"], backup.Filter);
 	        this.schedule = this.convertValues(source["schedule"], Schedule);
+	        this.realtime = source["realtime"];
 	    }
 
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

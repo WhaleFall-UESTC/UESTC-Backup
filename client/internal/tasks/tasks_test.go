@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -170,6 +171,50 @@ func TestEncryptedSurvivesSaveLoad(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Encrypted {
 		t.Errorf("Load() on an old task file = %+v, want one task with Encrypted false", got)
+	}
+}
+
+// realtime 三种目标都能开，落盘后再读出来还在；关着的不写进文件，旧任务文件缺这个字段按关闭处理
+func TestRealtimeSurvivesSaveLoad(t *testing.T) {
+	src := t.TempDir()
+	path := filepath.Join(t.TempDir(), "tasks.json")
+	want := []Task{
+		{ID: "a", Name: "archive", Source: src, Destination: filepath.Join(t.TempDir(), "a.dbkp"), Algorithm: "lz77", Realtime: true},
+		{ID: "b", Name: "local", Source: src, Destination: t.TempDir(), TargetKind: TargetLocal, Algorithm: "none", Realtime: true},
+		{ID: "c", Name: "remote", Source: src, Destination: "https://example.org/repos/c", TargetKind: TargetRemote, Algorithm: "none", Realtime: true},
+	}
+	if err := Save(path, want); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	for i := range want {
+		if !got[i].Realtime {
+			t.Errorf("Load()[%d] = %+v, want Realtime true", i, got[i])
+		}
+	}
+
+	want[0].Realtime = false
+	if err := Save(path, want[:1]); err != nil {
+		t.Fatalf("Save() error = %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("Setup failed: read the task file: %v", err)
+	}
+	if bytes.Contains(data, []byte(`"realtime"`)) {
+		t.Errorf("Save() wrote a disabled realtime switch: %s", data)
+	}
+
+	old := `[{"id":"old","name":"old","source":"C:/s","destination":"C:/o.dbkp","algorithm":"lz77"}]`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatalf("Setup failed: write the task file: %v", err)
+	}
+	got, err = Load(path)
+	if err != nil || len(got) != 1 || got[0].Realtime {
+		t.Errorf("Load() on an old task file = %+v, %v, want one task with Realtime false", got, err)
 	}
 }
 

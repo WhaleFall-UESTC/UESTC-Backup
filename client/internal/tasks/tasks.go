@@ -27,6 +27,7 @@ const (
 )
 
 // Task 是一条备份任务。口令不落盘，Encrypted 只记这个任务加密，跑的时候口令单独给
+// Realtime 打开后应用运行期间源目录一有变化就自动备份，三种目标都支持
 type Task struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -39,6 +40,7 @@ type Task struct {
 	Retention repository.Retention `json:"retention,omitzero"`
 	Filter    *backup.Filter       `json:"filter,omitempty"`
 	Schedule  *Schedule            `json:"schedule,omitempty"`
+	Realtime  bool                 `json:"realtime,omitempty"`
 }
 
 // Load 读出任务列表；文件不存在时是空列表。字段名不认识或任务缺少 ID 按坏配置报错
