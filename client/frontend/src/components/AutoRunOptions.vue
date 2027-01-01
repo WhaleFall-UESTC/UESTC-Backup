@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Task } from '../api'
-import { canSaveScheduleCredential, scheduleStatus } from '../store/tasks'
+import { canSaveScheduleCredential, scheduleStatus, unlockHint } from '../store/tasks'
 import type { TargetKind } from '../task-target'
 
-// 自动运行面板：定时周期和实时开关。口令提示定时和实时共用，只对需要口令的任务显示
-const props = defineProps<{ kind: TargetKind; encrypted: boolean; countRetention: boolean; saved: Task | null }>()
+// 自动运行面板：定时周期和实时开关。口令提示定时和实时共用，只对需要口令的任务显示；
+// unlocked 是这个任务现在有没有可用的自动备份口令，没有就提醒先手动备份
+const props = defineProps<{ kind: TargetKind; encrypted: boolean; countRetention: boolean; saved: Task | null; unlocked: boolean }>()
 const interval = defineModel<string>('interval', { required: true })
 const realtime = defineModel<boolean>('realtime', { required: true })
 
@@ -42,6 +43,10 @@ const needsPassword = computed(() => props.kind !== 'archive' || props.encrypted
         </template>
       </div>
     </div>
+    <div v-if="(interval || realtime) && needsPassword && !unlocked" class="alert tone-warn auto-alert" role="alert">
+      <svg class="ico"><use href="#i-alert-triangle" /></svg>
+      <div>{{ unlockHint }}</div>
+    </div>
     <p v-if="(interval || realtime) && needsPassword" class="hint">
       {{ canSaveScheduleCredential ? '手动备份成功后，口令将保存到 Windows 凭据管理器，供定时和实时备份使用。' : '每次打开应用后需先手动备份一次。' }}
     </p>
@@ -49,6 +54,9 @@ const needsPassword = computed(() => props.kind !== 'archive' || props.encrypted
 </template>
 
 <style scoped>
+.auto-alert {
+  margin-top: 12px;
+}
 .auto-row {
   margin-top: 12px;
 }

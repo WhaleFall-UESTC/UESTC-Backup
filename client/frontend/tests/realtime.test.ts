@@ -29,7 +29,7 @@ test('任务绑定带上 realtime，关着的是 undefined', async () => {
 
 test('三种目标都显示文件变化时备份，归档附覆盖提示，按版数保留时提示版本增多', async () => {
   const Options = (await server.ssrLoadModule('/src/components/AutoRunOptions.vue')).default
-  const props = { interval: '', realtime: true, encrypted: false, countRetention: false, saved: null }
+  const props = { interval: '', realtime: true, encrypted: false, countRetention: false, saved: null, unlocked: false }
   for (const kind of ['archive', 'local_repository', 'remote_repository']) {
     const html = await renderToString(createSSRApp(Options, { ...props, kind }))
     assert.match(html, /文件变化时备份/)
@@ -39,36 +39,73 @@ test('三种目标都显示文件变化时备份，归档附覆盖提示，按�
   const archive = await renderToString(createSSRApp(Options, { ...props, kind: 'archive' }))
   assert.match(archive, /覆盖同一份归档/)
   assert.match(archive, /定时备份仅适用于增量仓库/)
-  assert.doesNotMatch(archive, /凭据管理器|手动备份一次/)
+  assert.doesNotMatch(archive, /凭据管理器|手动备份/)
   const local = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', countRetention: true }))
   assert.match(local, /保留最近 N 版/)
   assert.doesNotMatch(local, /覆盖同一份归档/)
-  const off = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', realtime: false }))
-  assert.doesNotMatch(off, /应用没开时的变化|保留最近 N 版|凭据管理器|手动备份一次/)
+  // 要口令的任务没查到口令时，面板里给出提醒；有口令或没开自动备份就不提醒
+  assert.match(local, /class="alert tone-warn[^"]*"[^>]*role="alert"/)
+  assert.match(local, /请立即手动备份并输入口令，否则自动备份不会生效/)
+  const ready = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', unlocked: true }))
+  assert.match(ready, /需先手动备份一次/)
+  assert.doesNotMatch(ready, /手动备份并输入口令/)
+  const off = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', realtime: false, unlocked: false }))
+  assert.doesNotMatch(off, /应用没开时的变化|保留最近 N 版|凭据管理器|手动备份/)
   // 加密归档开了实时也要口令，提示和定时共用
   const encrypted = await renderToString(createSSRApp(Options, { ...props, kind: 'archive', encrypted: true }))
   assert.match(encrypted, /手动备份一次/)
+  assert.match(encrypted, /手动备份并输入口令/)
 })
 
 const task = { id: '1', name: 'Notes', source: 'D:\\Docs', destination: 'E:\\Backup\\notes.dbkp', algorithm: 'none', encrypted: false }
+const remote = { ...task, id: '9', realtime: true, target_kind: 'remote_repository', destination: 'https://example.test/repos/x' }
+const daily = { ...task, id: '8', name: 'DDIA', target_kind: 'local_repository', destination: 'E:\\DDIA', schedule: { interval: 'day', next_run: 0 } }
+const reply = (tasks: object[], locked: string[]) => async () =>
+  ({ code: 0, tasks, locked_schedules: locked, saved_schedules: [], can_save_schedule_credential: false })
+const lockList = (tasks: object[], locked: string[]) =>
+  ({ value: { go: { main: { App: { ListTasks: reply(tasks, locked) } } } }, configurable: true })
 
-test('首页卡片和表格显示实时备份是监视中还是待解锁', async () => {
+test('首页卡片和表格显示实时备份是监视中还是待解锁，待解锁的那一行带感叹号', async () => {
   const TaskCard = (await server.ssrLoadModule('/src/components/TaskCard.vue')).default as Component
   const TaskTable = (await server.ssrLoadModule('/src/components/TaskTable.vue')).default as Component
   const store = await server.ssrLoadModule('/src/store/tasks.ts')
-  const live = { ...task, id: '9', realtime: true, target_kind: 'local_repository', destination: 'E:\\Backup' }
-  const reply = (locked: string[]) => async () =>
-    ({ code: 0, tasks: [], locked_schedules: locked, saved_schedules: [], can_save_schedule_credential: false })
-  Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply([]) } } } }, configurable: true })
+  const list = [remote, daily]
+  Object.defineProperty(globalThis, 'window', lockList(list, []))
   try {
     await store.loadTasks()
-    assert.match(await renderToString(createSSRApp(TaskCard, { task: live })), /实时备份.*监视中/s)
-    assert.match(await renderToString(createSSRApp(TaskTable, { tasks: [live] })), /实时备份 监视中/)
-    Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply(['9']) } } } }, configurable: true })
+    assert.match(await renderToString(createSSRApp(TaskCard, { task: remote })), /实时备份.*监视中/s)
+    const open = await renderToString(createSSRApp(TaskTable, { tasks: list }))
+    assert.match(open, /实时备份 (?:<!---->)?监视中/)
+    assert.doesNotMatch(open, /alert-triangle/)
+    Object.defineProperty(globalThis, 'window', lockList(list, ['9', '8']))
     await store.loadTasks()
-    assert.match(await renderToString(createSSRApp(TaskCard, { task: live })), /实时备份.*待解锁/s)
-    assert.match(await renderToString(createSSRApp(TaskTable, { tasks: [live] })), /实时备份 待解锁/)
-    assert.doesNotMatch(await renderToString(createSSRApp(TaskCard, { task })), /实时备份/)
+    const card = await renderToString(createSSRApp(TaskCard, { task: remote }))
+    assert.match(card, /实时备份.*待解锁/s)
+    assert.match(card, /aria-label="请立即手动备份并输入口令，否则自动备份不会生效"[^>]*><use href="#i-alert-triangle"[^>]*><\/use><\/svg>待解锁/)
+    const table = await renderToString(createSSRApp(TaskTable, { tasks: list }))
+    assert.match(table, /实时备份 <svg[^>]*><use[^>]*alert-triangle[^>]*><\/use><\/svg>待解锁/)
+    assert.match(table, /下次定时备份 <svg[^>]*><use[^>]*alert-triangle[^>]*><\/use><\/svg>[^<]*待解锁/)
+    assert.doesNotMatch(await renderToString(createSSRApp(TaskCard, { task })), /alert-triangle/)
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+    store.tasks.value = []
+  }
+})
+
+test('hasCredential 只在要口令、开了自动备份且没待解锁的任务上为真', async () => {
+  const store = await server.ssrLoadModule('/src/store/tasks.ts')
+  const plain = { ...task, id: 'p', realtime: true }
+  const manual = { ...task, id: 'm', target_kind: 'remote_repository', destination: 'https://example.test/repos/y' }
+  const list = [remote, plain, manual]
+  Object.defineProperty(globalThis, 'window', lockList(list, ['9']))
+  try {
+    await store.loadTasks()
+    assert.equal(store.hasCredential(remote), false)
+    Object.defineProperty(globalThis, 'window', lockList(list, []))
+    await store.loadTasks()
+    assert.equal(store.hasCredential(remote), true)
+    assert.equal(store.hasCredential(plain), false)
+    assert.equal(store.hasCredential(manual), false)
   } finally {
     Reflect.deleteProperty(globalThis, 'window')
     store.tasks.value = []
@@ -84,29 +121,6 @@ test('运行记录把实时、定时和手动备份分开标', async () => {
   assert.match(html, /实时备份 — 成功/)
   assert.match(html, /定时备份 — 成功/)
   assert.match(html, /手动备份 — 成功/)
-})
-
-test('首页对没有口令的定时和实时任务给出提醒，解锁后消失', async () => {
-  const HomePage = (await server.ssrLoadModule('/src/pages/HomePage.vue')).default as Component
-  const store = await server.ssrLoadModule('/src/store/tasks.ts')
-  const live = { ...task, id: '9', realtime: true, target_kind: 'remote_repository', destination: 'https://example.test/repos/x' }
-  const daily = { ...task, id: '8', name: 'DDIA', target_kind: 'local_repository', destination: 'E:\\DDIA', schedule: { interval: 'day', next_run: 0 } }
-  const reply = (locked: string[]) => async () =>
-    ({ code: 0, tasks: [live, daily], locked_schedules: locked, saved_schedules: [], can_save_schedule_credential: false })
-  Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply(['9', '8']) } } } }, configurable: true })
-  try {
-    await store.loadTasks()
-    const html = await renderToString(createSSRApp(HomePage))
-    assert.match(html, /class="alert tone-warn[^"]*"[^>]*role="alert"/)
-    assert.match(html, /请立即手动备份并输入口令/)
-    assert.match(html, /「Notes」、「DDIA」/)
-    Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply([]) } } } }, configurable: true })
-    await store.loadTasks()
-    assert.doesNotMatch(await renderToString(createSSRApp(HomePage)), /手动备份并输入口令/)
-  } finally {
-    Reflect.deleteProperty(globalThis, 'window')
-    store.tasks.value = []
-  }
 })
 
 test('realtime 随任务存进去，口令只替需要口令的自动备份任务保存', async () => {

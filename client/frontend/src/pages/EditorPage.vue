@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { activeTarget } from '../store/account'
 import { currentPage, editingName } from '../store/nav'
-import { loadTasks, taskByName, tasks } from '../store/tasks'
+import { hasCredential, loadTasks, taskByName, tasks } from '../store/tasks'
 import { notify } from '../store/notices'
 import { loadSettings, settings } from '../store/settings'
 import * as api from '../api'
@@ -51,13 +51,13 @@ const targetDir = computed({
 
 // 编辑已有任务时是原任务，新建时是 null
 const editing = ref<Task | null>(null)
-const savedSchedule = computed(() => {
+// 口令跟着任务的目标走，已保存的任务和草稿指向同一个目标时，它的口令沿用得到
+const sameTarget = computed(() => {
   const task = tasks.value.find((task) => task.id === editing.value?.id)
-  if (task?.schedule?.interval === interval.value && task.target_kind === kind.value && task.destination === dest.value) {
-    return task
-  }
-  return null
+  return task && task.target_kind === kind.value && task.destination === dest.value ? task : null
 })
+const savedSchedule = computed(() => (sameTarget.value?.schedule?.interval === interval.value ? sameTarget.value : null))
+const credentialReady = computed(() => !!sameTarget.value && hasCredential(sameTarget.value))
 
 const archive = ref('')
 const pathError = ref('')
@@ -442,6 +442,7 @@ onMounted(async () => {
           :encrypted="encrypted"
           :count-retention="mode === 'count'"
           :saved="savedSchedule"
+          :unlocked="credentialReady"
         />
       </section>
 

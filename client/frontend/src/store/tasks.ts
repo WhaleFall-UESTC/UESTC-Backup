@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import * as api from '../api'
 import type { RunRecord, Task } from '../api'
 import { fmtTime } from '../format'
@@ -24,8 +24,17 @@ export function realtimeStatus(task: Task): string {
   return lockedSchedules.value.includes(task.id) ? '待解锁' : '监视中'
 }
 
-// 没有口令的定时和实时任务，首页提醒先手动备份
-export const lockedTasks = computed(() => tasks.value.filter((t) => lockedSchedules.value.includes(t.id)))
+// 待解锁的定时和实时共用，后端按任务 ID 给
+export function isLocked(task: Task): boolean {
+  return lockedSchedules.value.includes(task.id)
+}
+
+export const unlockHint = '请立即手动备份并输入口令，否则自动备份不会生效'
+
+// 任务现在有没有可用的自动备份口令：不要口令的任务没有口令，手动备份也只给开了定时或实时的任务记口令
+export function hasCredential(task: Task): boolean {
+  return needsPassword(task) && (!!task.schedule || !!task.realtime) && !isLocked(task)
+}
 
 // 自动备份要口令的任务，Windows 上手动备份成功后顺手把口令存进凭据管理器
 export function savesCredential(task: Task): boolean {

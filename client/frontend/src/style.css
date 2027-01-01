@@ -132,6 +132,13 @@ textarea {
   height: 16px;
 }
 
+/* 行内的警示图标，跟在文字基线上 */
+.ico.warn {
+  margin-right: 2px;
+  vertical-align: -3px;
+  color: var(--warn);
+}
+
 /* 提示条和提示框共用四组底色 */
 .notice,
 .alert {
