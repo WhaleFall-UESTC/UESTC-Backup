@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { displayPath } from '../task-target'
+import { copyFullPath, displayPath as displayLocalPath, displayPathError } from '../display-path'
 import { computed, ref } from 'vue'
 import type { RunRecord } from '../api'
 import { fmtDur, fmtSize, fmtTime, kindLabel } from '../format'
@@ -65,13 +66,13 @@ const summaries = computed(() =>
           <div><dt>文件</dt><dd>{{ item.run.files }} 个，{{ fmtSize(item.run.bytes) }}</dd></div>
           <div v-if="item.run.renamed > 0"><dt>另存</dt><dd>{{ item.run.renamed }} 个</dd></div>
           <div><dt>用时</dt><dd>{{ fmtDur(item.run.duration / 1e9) }}</dd></div>
-          <div v-if="item.run.error"><dt>错误</dt><dd class="error-text">{{ item.run.error }}</dd></div>
+          <div v-if="item.run.error"><dt>错误</dt><dd class="error-text">{{ displayPathError(item.run.error) }}</dd></div>
           <div v-if="item.run.skips?.length">
             <dt>跳过 {{ item.run.skips.length }} 个</dt>
             <dd>
               <ul class="skip-list">
                 <li v-for="skip in item.run.skips" :key="skip.path">
-                  <span class="path" :title="skip.path">{{ skip.path }}</span>
+                  <span class="path" :title="displayLocalPath(skip.path)" @copy="copyFullPath($event, skip.path)">{{ displayLocalPath(skip.path) }}</span>
                   <span class="skip-reason">{{ skip.reason }}</span>
                 </li>
               </ul>

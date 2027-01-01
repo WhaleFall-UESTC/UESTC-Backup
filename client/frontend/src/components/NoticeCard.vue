@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyFullPath, displayPath } from '../display-path'
 import { ref } from 'vue'
 import type { Notice } from '../store/notices'
 import { dismiss, dismissToast } from '../store/notices'
@@ -22,13 +23,13 @@ function close() {
       <p class="notice-text">{{ notice.text }}</p>
       <ul v-if="open && notice.excluded?.length" class="skip-list" aria-label="主动排除">
         <li v-for="path in notice.excluded" :key="path">
-          <span class="path">{{ path }}</span>
+          <span class="path" @copy="copyFullPath($event, path)">{{ displayPath(path) }}</span>
           <span class="skip-reason">主动排除</span>
         </li>
       </ul>
       <ul v-if="open && notice.skips?.length" class="skip-list" aria-label="读取失败">
         <li v-for="s in notice.skips" :key="s.path">
-          <span class="path">{{ s.path }}</span>
+          <span class="path" @copy="copyFullPath($event, s.path)">{{ displayPath(s.path) }}</span>
           <span class="skip-reason">{{ s.reason }}</span>
         </li>
       </ul>

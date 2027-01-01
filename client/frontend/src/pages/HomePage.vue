@@ -28,7 +28,7 @@ onUnmounted(() => window.clearInterval(credentialRefresh))
 const shown = computed(() => {
   const q = taskQuery.value.trim().toLowerCase()
   if (!q) return tasks.value
-  return tasks.value.filter((t) => [t.name, t.source, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
+  return tasks.value.filter((t) => [t.name, t.source, t.destination, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
 })
 
 // 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交

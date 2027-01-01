@@ -56,3 +56,16 @@ test('中文任务搜索仍然即时筛选', async () => {
   assert.match(html, /照片备份/)
   assert.doesNotMatch(html, /Weekly Docs/)
 })
+
+test('目标缩写后仍可按完整路径搜索', async () => {
+  const { setHomePath } = await server.ssrLoadModule('/src/display-path.ts')
+  setHomePath('E:\\Backup')
+  try {
+    store.taskQuery.value = 'E:\\Backup\\weekly'
+    const html = await renderToString(createSSRApp(HomePage))
+    assert.match(html, /~\\weekly\.dbkp/)
+    assert.doesNotMatch(html, /照片备份/)
+  } finally {
+    setHomePath('')
+  }
+})

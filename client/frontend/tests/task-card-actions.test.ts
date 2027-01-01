@@ -144,6 +144,9 @@ test('编辑和还原共用登录状态，隐藏服务地址和凭据', async ()
   const { tasks } = await server.ssrLoadModule('/src/store/tasks.ts')
   tasks.value = [{ ...task, destination, target_kind: 'remote_repository' }]
   try {
+  const { displayPath } = await server.ssrLoadModule('/src/task-target.ts')
+  assert.equal(displayPath('https://backup.example/repos/0123456789abcdef'), '远端仓库 · 01234567')
+  assert.equal(displayPath('https://backup.example/private'), '远端仓库')
     const html = await renderToString(createSSRApp(RestorePage))
     assert.doesNotMatch(html, /backup\.example/)
     assert.match(html, /远端仓库 · team-1/)

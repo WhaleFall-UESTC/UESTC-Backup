@@ -4,6 +4,7 @@ import * as api from '../api'
 import type { Settings } from '../api'
 import { loadSettings, settings } from '../store/settings'
 import { notify } from '../store/notices'
+import { copyFullPath, displayPath } from '../display-path'
 
 const form = ref<Settings>({ ...settings.value })
 const paths = ref({ tasks_path: '', history_path: '' })
@@ -36,7 +37,7 @@ async function save() {
   try {
     await api.saveSettings(next)
     settings.value = next
-    notify('ok', '设置已保存', '新任务和还原会使用这组默认值。')
+    notify('ok', '设置已保存', '')
   } catch (e) {
     form.value = { ...settings.value }
     error.value = e instanceof Error ? e.message : String(e)
@@ -70,7 +71,6 @@ onMounted(load)
     <div class="setting">
       <div class="setting-left">
         <h3>默认压缩算法</h3>
-        <p>新建任务时预先选中的算法。</p>
       </div>
       <div class="setting-right">
         <select v-model="form.default_algorithm" class="select" :disabled="loading || saving" @change="save">
@@ -83,8 +83,7 @@ onMounted(load)
 
     <div class="setting">
       <div class="setting-left">
-        <h3>还原时遇到已有的文件</h3>
-        <p>还原向导里预先选中的处理办法。</p>
+        <h3>还原时遇到已有的文件默认</h3>
       </div>
       <div class="setting-right">
         <select v-model.number="form.restore_conflict" class="select" :disabled="loading || saving" @change="save">
@@ -117,11 +116,10 @@ onMounted(load)
     <div class="setting">
       <div class="setting-left">
         <h3>任务文件</h3>
-        <p>任务都保存在这个文件里。</p>
       </div>
       <div class="setting-right">
         <div class="input-group">
-          <input class="input" readonly tabindex="-1" :value="paths.tasks_path || '正在读取…'" />
+          <input class="input" readonly tabindex="-1" :value="displayPath(paths.tasks_path) || '正在读取…'" @copy="copyFullPath($event, paths.tasks_path)" />
           <button type="button" class="btn secondary" :disabled="!paths.tasks_path" @click="open(paths.tasks_path)">
             <svg class="ico sm"><use href="#i-external-link" /></svg>打开所在文件夹
           </button>
@@ -132,11 +130,11 @@ onMounted(load)
     <div class="setting">
       <div class="setting-left">
         <h3>运行记录</h3>
-        <p>历次运行的结果，只留最近 200 条。</p>
+        <p>保留最近 200 条</p>
       </div>
       <div class="setting-right">
         <div class="input-group">
-          <input class="input" readonly tabindex="-1" :value="paths.history_path || '正在读取…'" />
+          <input class="input" readonly tabindex="-1" :value="displayPath(paths.history_path) || '正在读取…'" @copy="copyFullPath($event, paths.history_path)" />
           <button type="button" class="btn secondary" :disabled="!paths.history_path" @click="open(paths.history_path)">
             <svg class="ico sm"><use href="#i-external-link" /></svg>打开所在文件夹
           </button>

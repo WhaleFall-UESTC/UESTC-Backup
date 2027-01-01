@@ -38,6 +38,7 @@ export interface AppInfo {
   arch: string
   config_dir: string
 }
+  home_dir: string
 
 export interface ArchiveInfo {
   encrypted: boolean
@@ -87,7 +88,7 @@ export async function saveSettings(settings: Settings): Promise<void> {
 export async function getAppInfo(): Promise<AppInfo> {
   const r = await app.GetAppInfo()
   if (r.code !== 0) throw new ApiError(r.code, r.message)
-  return { version: r.version, os: r.os, arch: r.arch, config_dir: r.config_dir }
+  return { version: r.version, os: r.os, arch: r.arch, config_dir: r.config_dir, home_dir: r.home_dir }
 }
 
 export async function openFolder(path: string): Promise<void> {

@@ -84,13 +84,14 @@ type SettingsReply struct {
 	HistoryPath string           `json:"history_path"`
 }
 
-// AppInfoReply 是关于页需要的版本和系统信息
+// AppInfoReply 返回版本、系统信息和当前用户目录
 type AppInfoReply struct {
 	Reply
 	Version   string `json:"version"`
 	OS        string `json:"os"`
 	Arch      string `json:"arch"`
 	ConfigDir string `json:"config_dir"`
+	HomeDir   string `json:"home_dir"`
 }
 
 // JobReply 是起作业的返回值，成功时带作业号
@@ -188,7 +189,8 @@ func (a *App) GetAppInfo() AppInfoReply {
 	if err != nil {
 		return AppInfoReply{Reply: reply(err)}
 	}
-	return AppInfoReply{Version: version, OS: goruntime.GOOS, Arch: goruntime.GOARCH, ConfigDir: dir}
+	home, _ := os.UserHomeDir()
+	return AppInfoReply{Version: version, OS: goruntime.GOOS, Arch: goruntime.GOARCH, ConfigDir: dir, HomeDir: home}
 }
 
 // AddTask 新增一条任务，名字重复或校验不过时报错

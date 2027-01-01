@@ -4,6 +4,7 @@ import * as api from '../api'
 import type { AppInfo } from '../api'
 import HistoryList from '../components/HistoryList.vue'
 import { history, historyError, historyLoading, loadHistory } from '../store/history'
+import { copyFullPath, displayPath } from '../display-path'
 
 type AboutTab = 'general' | 'libs' | 'history' | 'sysinfo'
 const tab = ref<AboutTab>('general')
@@ -45,8 +46,7 @@ onMounted(() => {
     <div v-if="tab === 'general'" class="about-pane">
       <div class="about-head"><h3>UESTC-Backup</h3><span class="pill">{{ version }}</span></div>
       <div class="about-body">
-        <p class="muted">软件开发系统综合实验期末大作业。</p>
-        <p>打包、压缩（LZ77、Huffman）、加密都是自己实现的，完整性校验用 CRC-64/ECMA。</p>
+        <p class="muted">软件开发系统综合实验期末大作业</p>
       </div>
     </div>
     <div v-else-if="tab === 'libs'" class="about-pane">
@@ -67,7 +67,7 @@ onMounted(() => {
       <dl v-else class="kv">
         <div><dt>版本</dt><dd>{{ version }}</dd></div>
         <div><dt>操作系统</dt><dd>{{ system }}</dd></div>
-        <div><dt>配置目录</dt><dd class="path">{{ appInfo?.config_dir || '…' }}</dd></div>
+        <div><dt>配置目录</dt><dd class="path" @copy="copyFullPath($event, appInfo?.config_dir ?? '')">{{ displayPath(appInfo?.config_dir ?? '') || '…' }}</dd></div>
         <div><dt>归档格式</dt><dd>.dbkp，完整性用 CRC-64/ECMA 校验</dd></div>
       </dl>
     </div>
@@ -75,7 +75,7 @@ onMounted(() => {
       <div v-if="historyError" class="alert tone-fail">{{ historyError }}</div>
       <p v-else-if="historyLoading && !history.length" class="muted">正在读取运行记录…</p>
       <HistoryList v-else-if="history.length" :records="history" />
-      <div v-else class="card no-matches">还没有运行过。</div>
+      <div v-else class="card no-matches">暂无运行记录</div>
     </div>
   </section>
 </template>

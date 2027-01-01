@@ -42,6 +42,7 @@ export namespace main {
 	    os: string;
 	    arch: string;
 	    config_dir: string;
+	    home_dir: string;
 
 	    static createFrom(source: any = {}) {
 	        return new AppInfoReply(source);
@@ -55,6 +56,7 @@ export namespace main {
 	        this.os = source["os"];
 	        this.arch = source["arch"];
 	        this.config_dir = source["config_dir"];
+	        this.home_dir = source["home_dir"];
 	    }
 	}
 	export class ArchiveInfoReply {

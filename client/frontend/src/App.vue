@@ -18,6 +18,7 @@ import * as api from './api'
 import { ApiError } from './api'
 import { displayPath } from './task-target'
 import { phaseLine, isIndeterminate, kindLabel } from './format'
+import { setHomePath } from './display-path'
 
 const navs = [
   { key: 'home', label: '首页', icon: 'home', page: HomePage },
@@ -73,6 +74,7 @@ function cancelJob() {
 
 onMounted(() => {
   initWorkspace().catch((e) => notify('fail', '账号状态读不出来', e instanceof Error ? e.message : String(e)))
+  api.getAppInfo().then((info) => setHomePath(info.home_dir)).catch(() => {})
 })
 </script>
 
