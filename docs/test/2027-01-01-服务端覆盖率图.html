@@ -1,0 +1,1451 @@
+
+<!DOCTYPE html>
+<html>
+	<head>
+		<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+		<title>bkserver: Go Coverage Report</title>
+		<style>
+			body {
+				background: black;
+				color: rgb(80, 80, 80);
+			}
+			body, pre, #legend span {
+				font-family: Menlo, monospace;
+				font-weight: bold;
+			}
+			#topbar {
+				background: black;
+				position: fixed;
+				top: 0; left: 0; right: 0;
+				height: 42px;
+				border-bottom: 1px solid rgb(80, 80, 80);
+			}
+			#content {
+				margin-top: 50px;
+			}
+			#nav, #legend {
+				float: left;
+				margin-left: 10px;
+			}
+			#legend {
+				margin-top: 12px;
+			}
+			#nav {
+				margin-top: 10px;
+			}
+			#legend span {
+				margin: 0 5px;
+			}
+			.cov0 { color: rgb(192, 0, 0) }
+.cov1 { color: rgb(128, 128, 128) }
+.cov2 { color: rgb(116, 140, 131) }
+.cov3 { color: rgb(104, 152, 134) }
+.cov4 { color: rgb(92, 164, 137) }
+.cov5 { color: rgb(80, 176, 140) }
+.cov6 { color: rgb(68, 188, 143) }
+.cov7 { color: rgb(56, 200, 146) }
+.cov8 { color: rgb(44, 212, 149) }
+.cov9 { color: rgb(32, 224, 152) }
+.cov10 { color: rgb(20, 236, 155) }
+
+		</style>
+	</head>
+	<body>
+		<div id="topbar">
+			<div id="nav">
+				<select id="files">
+				
+				<option value="file0">bkserver/accounts.go (87.9%)</option>
+				
+				<option value="file1">bkserver/auth.go (89.6%)</option>
+				
+				<option value="file2">bkserver/cleanup.go (0.0%)</option>
+				
+				<option value="file3">bkserver/database.go (79.7%)</option>
+				
+				<option value="file4">bkserver/delete.go (89.5%)</option>
+				
+				<option value="file5">bkserver/main.go (77.6%)</option>
+				
+				<option value="file6">bkserver/migrate.go (80.6%)</option>
+				
+				<option value="file7">bkserver/profile.go (93.1%)</option>
+				
+				<option value="file8">bkserver/repository.go (91.0%)</option>
+				
+				<option value="file9">bkserver/storage_other.go (100.0%)</option>
+				
+				<option value="file10">bkserver/store.go (84.6%)</option>
+				
+				<option value="file11">bkserver/versions.go (91.8%)</option>
+				
+				</select>
+			</div>
+			<div id="legend">
+				<span>not tracked</span>
+			
+				<span class="cov0">not covered</span>
+				<span class="cov8">covered</span>
+			
+			</div>
+		</div>
+		<div id="content">
+		
+		<pre class="file" id="file0" style="display: none">package main
+
+import (
+        "context"
+        "crypto/pbkdf2"
+        "crypto/rand"
+        "crypto/sha256"
+        "crypto/subtle"
+        "database/sql"
+        "encoding/hex"
+        "errors"
+        "strings"
+)
+
+var errCredentials = errors.New("invalid credentials")
+
+type account struct {
+        Repo string `json:"repo"`
+        Salt []byte `json:"salt"`
+        Hash []byte `json:"hash"`
+}
+
+func accountKey(name string) string <span class="cov8" title="1">{
+        id := sha256.Sum256([]byte(name))
+        return hex.EncodeToString(id[:])
+}</span>
+
+func passwordHash(password string, salt []byte) ([]byte, error) <span class="cov8" title="1">{
+        return pbkdf2.Key(sha256.New, password, salt, 600_000, sha256.Size)
+}</span>
+
+func (s *Store) register(ctx context.Context, name, password string) error <span class="cov8" title="1">{
+        return s.createAccount(ctx, profile{Username: name, Avatar: defaultAvatar}, password)
+}</span>
+
+func (s *Store) createAccount(ctx context.Context, p profile, password string) error <span class="cov8" title="1">{
+        salt := make([]byte, 16)
+        rand.Read(salt)
+        hash, err := passwordHash(password, salt)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">tx, err := s.db.BeginTx(ctx, nil)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = tx.Rollback() }</span>()
+        <span class="cov8" title="1">repo := randomID()
+        _, err = tx.ExecContext(ctx, `INSERT INTO accounts(name_key,salt,password_hash,repo_id)
+ VALUES ($1,$2,$3,$4)`, accountKey(p.Username), salt, hash, repo)
+        if err != nil </span><span class="cov8" title="1">{
+                return accountError(err)
+        }</span>
+        <span class="cov8" title="1">return saveProfile(ctx, tx, repo, p)</span>
+}
+
+func (s *Store) authenticate(ctx context.Context, name, password string) (string, error) <span class="cov8" title="1">{
+        var a account
+        alias := name
+        if strings.Contains(name, "@") </span><span class="cov8" title="1">{
+                alias = strings.ToLower(name)
+        }</span>
+        <span class="cov8" title="1">err := s.db.QueryRowContext(ctx, `SELECT repo_id,salt,password_hash FROM accounts JOIN account_logins USING (repo_id)
+ WHERE login_key IN ($1,$2) ORDER BY (login_key=$1) DESC LIMIT 1`, accountKey(name), accountKey(alias)).Scan(&amp;a.Repo, &amp;a.Salt, &amp;a.Hash)
+        switch </span>{
+        case errors.Is(err, sql.ErrNoRows):<span class="cov8" title="1">
+                // 未注册的用户名也走一次口令计算
+                a.Salt = make([]byte, 16)</span>
+        case err != nil:<span class="cov0" title="0">
+                return "", err</span>
+        }
+        <span class="cov8" title="1">hash, err := passwordHash(password, a.Salt)
+        if err != nil </span><span class="cov0" title="0">{
+                return "", err
+        }</span>
+        <span class="cov8" title="1">if subtle.ConstantTimeCompare(hash, a.Hash) != 1 </span><span class="cov8" title="1">{
+                return "", errCredentials
+        }</span>
+        <span class="cov8" title="1">return a.Repo, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file1" style="display: none">package main
+
+import (
+        "crypto/rand"
+        "crypto/sha256"
+        "database/sql"
+        "encoding/json"
+        "errors"
+        "io/fs"
+        "net/http"
+        "strings"
+
+        "github.com/gin-gonic/gin"
+)
+
+type credentials struct {
+        Username string `json:"username"`
+        Password string `json:"password"`
+        Email    string `json:"email"`
+        Phone    string `json:"phone"`
+}
+
+func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) <span class="cov8" title="1">{
+        w.Header().Set("Cache-Control", "no-store")
+        var c credentials
+        if readJSON(w, r, &amp;c, 4096) != nil || strings.TrimSpace(c.Username) == "" || c.Password == "" </span><span class="cov8" title="1">{
+                http.Error(w, "username and password required", http.StatusBadRequest)
+                return credentials{}, false
+        }</span>
+        <span class="cov8" title="1">return c, true</span>
+}
+
+func (s *Store) registerUser(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        c, ok := readCredentials(w, r)
+        if !ok </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">var err error
+        if r.URL.Path == "/auth/register" &amp;&amp; c.Email == "" &amp;&amp; c.Phone == "" </span><span class="cov8" title="1">{
+                err = s.register(r.Context(), c.Username, c.Password)
+        }</span> else<span class="cov8" title="1"> {
+                p := profile{Username: c.Username, Email: c.Email, Phone: c.Phone, Avatar: defaultAvatar}
+                if !p.normalize() </span><span class="cov8" title="1">{
+                        http.Error(w, "invalid profile", http.StatusBadRequest)
+                        return
+                }</span>
+                <span class="cov8" title="1">err = s.createAccount(r.Context(), p, c.Password)</span>
+        }
+        <span class="cov8" title="1">switch </span>{
+        case errors.Is(err, fs.ErrExist):<span class="cov8" title="1">
+                http.Error(w, "identifier already registered", http.StatusConflict)</span>
+        case err != nil:<span class="cov0" title="0">
+                http.Error(w, "account unavailable", http.StatusInternalServerError)</span>
+        default:<span class="cov8" title="1">
+                w.WriteHeader(http.StatusCreated)</span>
+        }
+}
+
+func (s *Store) login(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        c, ok := readCredentials(w, r)
+        if !ok </span><span class="cov0" title="0">{
+                return
+        }</span>
+        <span class="cov8" title="1">repo, err := s.authenticate(r.Context(), c.Username, c.Password)
+        if errors.Is(err, errCredentials) </span><span class="cov8" title="1">{
+                http.Error(w, "invalid credentials", http.StatusUnauthorized)
+                return
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
+                http.Error(w, "account unavailable", http.StatusInternalServerError)
+                return
+        }</span>
+        <span class="cov8" title="1">p, err := s.readProfile(r.Context(), repo)
+        if err == nil &amp;&amp; p.Username == "" </span><span class="cov8" title="1">{
+                p = profile{Username: c.Username, Avatar: defaultAvatar}
+                _, err = s.db.ExecContext(r.Context(), `UPDATE accounts SET profile=jsonb_build_object('username',$1::text,'avatar',$2::text)
+ WHERE repo_id=$3 AND profile IS NULL`, c.Username, defaultAvatar, repo)
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
+                http.Error(w, "account unavailable", http.StatusInternalServerError)
+                return
+        }</span>
+        <span class="cov8" title="1">token := rand.Text()
+        digest := sha256.Sum256([]byte(token))
+        _, err = s.db.ExecContext(r.Context(), `WITH expired AS (DELETE FROM sessions WHERE expires_at&lt;=now())
+                INSERT INTO sessions(token_hash,repo_id,expires_at) VALUES ($1,$2,now()+interval '8 hours')`, digest[:], repo)
+        if err != nil </span><span class="cov0" title="0">{
+                http.Error(w, "session unavailable", http.StatusInternalServerError)
+                return
+        }</span>
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "application/json")
+        _ = json.NewEncoder(w).Encode(map[string]any{"token": token, "profile": p})</span>
+}
+
+func (s *Store) sessionRepo(w http.ResponseWriter, r *http.Request, revoke bool) string <span class="cov8" title="1">{
+        w.Header().Set("Cache-Control", "no-store")
+        token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+        var repo string
+        if ok &amp;&amp; len(r.Header.Values("Authorization")) == 1 </span><span class="cov8" title="1">{
+                digest := sha256.Sum256([]byte(token))
+                query := "SELECT repo_id FROM sessions WHERE token_hash=$1 AND expires_at&gt;now()"
+                if revoke </span><span class="cov8" title="1">{
+                        query = "DELETE FROM sessions WHERE token_hash=$1 AND expires_at&gt;now() RETURNING repo_id"
+                }</span>
+                <span class="cov8" title="1">err := s.db.QueryRowContext(r.Context(), query, digest[:]).Scan(&amp;repo)
+                if err != nil &amp;&amp; !errors.Is(err, sql.ErrNoRows) </span><span class="cov8" title="1">{
+                        http.Error(w, "session unavailable", http.StatusInternalServerError)
+                        return ""
+                }</span>
+        }
+        <span class="cov8" title="1">if repo == "" </span><span class="cov8" title="1">{
+                w.Header().Set("WWW-Authenticate", "Bearer")
+                http.Error(w, "login required", http.StatusUnauthorized)
+                return ""
+        }</span>
+        <span class="cov8" title="1">return repo</span>
+}
+
+func (s *Store) logout(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        if s.sessionRepo(w, r, true) != "" </span><span class="cov8" title="1">{
+                w.WriteHeader(http.StatusNoContent)
+        }</span>
+}
+
+func (s *Store) listRepos(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        repo := s.sessionRepo(w, r, false)
+        if repo == "" </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "application/json")
+        _ = json.NewEncoder(w).Encode([]map[string]string{{"id": repo}})</span>
+}
+
+// 先校验仓库归属，再分派具体操作
+func (s *Store) ownedRepo(c *gin.Context, id string) <span class="cov8" title="1">{
+        w, r := c.Writer, c.Request
+        owner := s.sessionRepo(w, r, false)
+        switch </span>{
+        case owner == "":<span class="cov8" title="1"></span>
+        case !repoID.MatchString(id):<span class="cov8" title="1">
+                http.Error(w, "invalid repository ID", http.StatusBadRequest)</span>
+        case id != owner:<span class="cov8" title="1">
+                http.NotFound(w, r)</span>
+        default:<span class="cov8" title="1">
+                return</span>
+        }
+        <span class="cov8" title="1">c.Abort()</span>
+}
+</pre>
+		
+		<pre class="file" id="file2" style="display: none">package main
+
+import (
+        "errors"
+        "io/fs"
+        "log"
+        "os"
+        "path/filepath"
+)
+
+// 独占启动期间没有在途请求，孤立上传不在已删版本的候选集合中。
+func (s *Store) collectDeleted(root *os.Root) <span class="cov0" title="0">{
+        rows, err := s.db.Query("SELECT DISTINCT repo_id FROM versions WHERE deleted AND cardinality(block_ids)&gt;0")
+        if err != nil </span><span class="cov0" title="0">{
+                log.Printf("deferred block cleanup: %v", err)
+                return
+        }</span>
+        <span class="cov0" title="0">defer func() </span><span class="cov0" title="0">{ _ = rows.Close() }</span>()
+        <span class="cov0" title="0">for rows.Next() </span><span class="cov0" title="0">{
+                var id string
+                if err := rows.Scan(&amp;id); err != nil </span><span class="cov0" title="0">{
+                        log.Printf("deferred block cleanup: %v", err)
+                        return
+                }</span>
+                <span class="cov0" title="0">if err := s.cleanupRepo(root, id); err != nil </span><span class="cov0" title="0">{
+                        log.Printf("repository %s: deferred block cleanup: %v", id, err)
+                }</span>
+        }
+        <span class="cov0" title="0">if err := rows.Err(); err != nil </span><span class="cov0" title="0">{
+                log.Printf("deferred block cleanup: %v", err)
+        }</span>
+}
+
+func (s *Store) cleanupRepo(root *os.Root, id string) error <span class="cov0" title="0">{
+        dir := "repo-" + id
+        if err := checkDir(root, dir); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">blocks := filepath.Join(dir, "blocks")
+        if err := checkDir(root, blocks); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">rows, err := s.db.Query(`SELECT unnest(block_ids) FROM versions WHERE repo_id=$1 AND deleted
+                EXCEPT SELECT unnest(block_ids) FROM versions WHERE repo_id=$1 AND NOT deleted`, id)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov0" title="0">defer func() </span><span class="cov0" title="0">{ _ = rows.Close() }</span>()
+        <span class="cov0" title="0">for rows.Next() </span><span class="cov0" title="0">{
+                var block string
+                if err := rows.Scan(&amp;block); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov0" title="0">if !blockID.MatchString(block) </span><span class="cov0" title="0">{
+                        return errors.New("invalid block reference")
+                }</span>
+                <span class="cov0" title="0">path := filepath.Join(blocks, block)
+                info, err := root.Lstat(path)
+                if errors.Is(err, fs.ErrNotExist) </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov0" title="0">if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov0" title="0">if !info.Mode().IsRegular() </span><span class="cov0" title="0">{
+                        return errors.New("invalid block file")
+                }</span>
+                <span class="cov0" title="0">if err := root.Remove(path); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+        <span class="cov0" title="0">if err := rows.Err(); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        // 回收中断时保留引用，已经移除的文件在下次启动时跳过。
+        <span class="cov0" title="0">_, err = s.db.Exec("UPDATE versions SET block_ids='{}' WHERE repo_id=$1 AND deleted AND cardinality(block_ids)&gt;0", id)
+        return err</span>
+}
+</pre>
+		
+		<pre class="file" id="file3" style="display: none">package main
+
+import (
+        "context"
+        "crypto/rand"
+        "database/sql"
+        _ "embed"
+        "encoding/hex"
+        "errors"
+        "io/fs"
+        "net/url"
+        "os"
+        "strings"
+
+        "github.com/lib/pq"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+const storeMarker = ".postgres-id"
+
+func randomID() string <span class="cov8" title="1">{
+        var id [16]byte
+        rand.Read(id[:])
+        return hex.EncodeToString(id[:])
+}</span>
+
+func openStore(dir, dsn string) (*Store, error) <span class="cov8" title="1">{
+        u, err := url.Parse(dsn)
+        if err != nil || (u.Scheme != "postgres" &amp;&amp; u.Scheme != "postgresql") </span><span class="cov8" title="1">{
+                return nil, errors.New("DATABASE_URL must be a PostgreSQL URL")
+        }</span>
+        <span class="cov8" title="1">if err := os.MkdirAll(dir, 0700); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">lock, err := lockStorage(dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">s := &amp;Store{dir: dir, lock: lock}
+        if err := s.connect(u); err != nil </span><span class="cov8" title="1">{
+                s.Close()
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return s, nil</span>
+}
+
+func (s *Store) Close() <span class="cov8" title="1">{
+        if s.db != nil </span><span class="cov8" title="1">{
+                _ = s.db.Close()
+        }</span>
+        <span class="cov8" title="1">if s.lock != nil </span><span class="cov0" title="0">{
+                _ = s.lock.Close()
+        }</span>
+}
+
+func (s *Store) connect(u *url.URL) error <span class="cov8" title="1">{
+        root, err := os.OpenRoot(s.dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = root.Close() }</span>()
+        <span class="cov8" title="1">raw, err := root.ReadFile(storeMarker)
+        fresh := errors.Is(err, fs.ErrNotExist)
+        id := string(raw)
+        switch </span>{
+        case fresh:<span class="cov8" title="1">
+                id = randomID()</span>
+        case err != nil:<span class="cov0" title="0">
+                return err</span>
+        case !versionID.MatchString(id):<span class="cov0" title="0">
+                return errors.New("invalid .postgres-id")</span>
+        }
+        // 每个数据卷使用独立的 schema。已绑定的卷连接到空数据库时必须停止启动。
+        <span class="cov8" title="1">schema := "backup_" + id
+        params := u.Query()
+        params.Set("search_path", schema)
+        u.RawQuery = params.Encode()
+        s.db, err = sql.Open("postgres", u.String())
+        if err != nil </span><span class="cov0" title="0">{
+                return errors.New("invalid DATABASE_URL")
+        }</span>
+        <span class="cov8" title="1">s.db.SetMaxOpenConns(16)
+        if fresh </span><span class="cov8" title="1">{
+                if err := s.initialize(root, schema); err != nil </span><span class="cov8" title="1">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if err := publish(context.Background(), root, storeMarker, strings.NewReader(id)); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+        }
+        <span class="cov8" title="1">if _, err := s.db.Exec(upgradeProfiles); err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if _, err := s.db.Exec("DELETE FROM sessions"); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if s.lock != nil </span><span class="cov0" title="0">{
+                s.collectDeleted(root)
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (s *Store) initialize(root *os.Root, schema string) error <span class="cov8" title="1">{
+        tx, err := s.db.Begin()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = tx.Rollback() }</span>()
+        <span class="cov8" title="1">if _, err := tx.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if _, err := tx.Exec(schemaSQL); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if err := importAccounts(tx, root); err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return tx.Commit()</span>
+}
+</pre>
+		
+		<pre class="file" id="file4" style="display: none">package main
+
+import (
+        "errors"
+        "io/fs"
+        "net/http"
+        "os"
+)
+
+func (repo repository) deleteVersion(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        id := r.PathValue("id")
+        if !versionID.MatchString(id) || r.ContentLength != 0 </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        // 删除标记永久保留，引用在下次独占启动时核对。
+        <span class="cov8" title="1">result, err := repo.db.ExecContext(r.Context(), `UPDATE versions SET deleted=true,manifest=NULL WHERE repo_id=$1 AND id=$2`, repo.id, id)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">n, err := result.RowsAffected()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if n == 0 </span><span class="cov8" title="1">{
+                return fs.ErrNotExist
+        }</span>
+        <span class="cov8" title="1">w.WriteHeader(http.StatusNoContent)
+        return nil</span>
+}
+
+func checkDir(root *os.Root, path string) error <span class="cov8" title="1">{
+        info, err := root.Lstat(path)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if !info.IsDir() </span><span class="cov0" title="0">{
+                return errors.New("invalid repository directory")
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file5" style="display: none">package main
+
+import (
+        "crypto/tls"
+        "flag"
+        "log"
+        "net/http"
+        "os"
+        "strings"
+        "time"
+
+        "github.com/gin-gonic/gin"
+)
+
+func init() <span class="cov8" title="1">{
+        gin.SetMode(gin.ReleaseMode)
+}</span>
+
+// 原来的 ServeMux 会为每条 GET 路由同时处理 HEAD。
+func readRoute(routes gin.IRoutes, path string, handler gin.HandlerFunc) <span class="cov8" title="1">{
+        routes.GET(path, handler)
+        routes.HEAD(path, handler)
+}</span>
+
+func newRouter(s *Store) *gin.Engine <span class="cov8" title="1">{
+        router := gin.New()
+        router.UseRawPath = true
+        router.RedirectTrailingSlash = false
+        router.HandleMethodNotAllowed = true
+        readRoute(router, "/healthz", func(c *gin.Context) </span><span class="cov8" title="1">{
+                if err := s.db.PingContext(c.Request.Context()); err != nil </span><span class="cov8" title="1">{
+                        c.Status(http.StatusServiceUnavailable)
+                        return
+                }</span>
+                <span class="cov8" title="1">c.String(http.StatusOK, "OK")</span>
+        })
+        <span class="cov8" title="1">router.POST("/auth/register", gin.WrapF(s.registerUser))
+        router.POST("/auth/signup", gin.WrapF(s.registerUser))
+        readRoute(router, "/auth/profile", gin.WrapF(s.accountProfile))
+        router.PUT("/auth/profile", gin.WrapF(s.accountProfile))
+        router.POST("/auth/login", gin.WrapF(s.login))
+        router.POST("/auth/logout", gin.WrapF(s.logout))
+        readRoute(router, "/repos", gin.WrapF(s.listRepos))
+
+        repo := router.Group("/repos/:repo", func(c *gin.Context) </span><span class="cov8" title="1">{ s.ownedRepo(c, c.Param("repo")) }</span>)
+        <span class="cov8" title="1">readRoute(repo, "/encryption", s.inRepo(repository.getEncryption))
+        repo.PUT("/encryption", s.inRepo(repository.putEncryption))
+        repo.POST("/blocks/missing", s.inRepo(repository.queryMissing))
+        repo.PUT("/blocks/:id", s.inRepo(repository.putBlock))
+        readRoute(repo, "/blocks/:id", s.inRepo(repository.getBlock))
+        repo.POST("/versions", s.inRepo(repository.commitVersion))
+        readRoute(repo, "/versions", s.inRepo(repository.listVersions))
+        readRoute(repo, "/versions/:id", s.inRepo(repository.getVersion))
+        repo.DELETE("/versions/:id", s.inRepo(repository.deleteVersion))
+
+        // 未支持的仓库操作也要先鉴权，避免通过状态码探测其他仓库。
+        guard := func(c *gin.Context) </span><span class="cov8" title="1">{
+                if path, ok := strings.CutPrefix(c.Request.URL.Path, "/repos/"); ok </span><span class="cov8" title="1">{
+                        id, _, _ := strings.Cut(path, "/")
+                        s.ownedRepo(c, id)
+                }</span>
+        }
+        <span class="cov8" title="1">router.NoMethod(guard)
+        router.NoRoute(guard)
+        return router</span>
+}
+
+func newHTTPSServer(store *Store, addr string) *http.Server <span class="cov8" title="1">{
+        return &amp;http.Server{
+                Addr:              addr,
+                Handler:           newRouter(store),
+                TLSConfig:         &amp;tls.Config{MinVersion: tls.VersionTLS13},
+                ReadHeaderTimeout: 5 * time.Second,
+                ReadTimeout:       2 * time.Minute,
+        }
+}</span>
+
+func main() <span class="cov0" title="0">{
+        addr := flag.String("addr", "127.0.0.1:8443", "HTTPS 监听地址")
+        data := flag.String("data", "./data", "账号与仓库数据目录")
+        cert := flag.String("cert", "certs/server.crt", "服务端证书链")
+        key := flag.String("key", "certs/server.key", "服务端证书私钥")
+        flag.Parse()
+        store, err := openStore(*data, os.Getenv("DATABASE_URL"))
+        if err != nil </span><span class="cov0" title="0">{
+                log.Fatal(err)
+        }</span>
+        <span class="cov0" title="0">err = newHTTPSServer(store, *addr).ListenAndServeTLS(*cert, *key)
+        store.Close()
+        log.Fatal(err)</span>
+}
+</pre>
+		
+		<pre class="file" id="file6" style="display: none">package main
+
+import (
+        "database/sql"
+        "encoding/json"
+        "errors"
+        "fmt"
+        "io/fs"
+        "os"
+        "path/filepath"
+        "strings"
+)
+
+func legacyFiles(root *os.Root, dir string) ([]fs.DirEntry, error) <span class="cov8" title="1">{
+        err := checkDir(root, dir)
+        if errors.Is(err, fs.ErrNotExist) </span><span class="cov8" title="1">{
+                return nil, nil
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return fs.ReadDir(root.FS(), filepath.ToSlash(dir))</span>
+}
+
+func legacyData(root *os.Root, path string, limit int64) ([]byte, error) <span class="cov8" title="1">{
+        info, err := root.Lstat(path)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">if !info.Mode().IsRegular() || info.Size() &gt; limit </span><span class="cov0" title="0">{
+                return nil, fmt.Errorf("invalid legacy file %s", path)
+        }</span>
+        <span class="cov8" title="1">return root.ReadFile(path)</span>
+}
+
+func importAccounts(tx *sql.Tx, root *os.Root) error <span class="cov8" title="1">{
+        entries, err := legacyFiles(root, "accounts")
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">for _, entry := range entries </span><span class="cov8" title="1">{
+                if strings.HasPrefix(entry.Name(), ".pending-") </span><span class="cov0" title="0">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">key, ok := strings.CutSuffix(entry.Name(), ".json")
+                if !ok || !blockID.MatchString(key) </span><span class="cov0" title="0">{
+                        return fmt.Errorf("invalid account file %s", entry.Name())
+                }</span>
+                <span class="cov8" title="1">raw, err := legacyData(root, filepath.Join("accounts", entry.Name()), 4096)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">var a account
+                if json.Unmarshal(raw, &amp;a) != nil || !repoID.MatchString(a.Repo) </span><span class="cov8" title="1">{
+                        return fmt.Errorf("invalid account %s", key)
+                }</span>
+                <span class="cov8" title="1">if err := importRepo(tx, root, key, a); err != nil </span><span class="cov8" title="1">{
+                        return fmt.Errorf("import repository %s: %w", a.Repo, err)
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func importRepo(tx *sql.Tx, root *os.Root, key string, a account) error <span class="cov8" title="1">{
+        repo := repository{root: root, dir: "repo-" + a.Repo, id: a.Repo}
+        if err := checkDir(root, repo.dir); err != nil &amp;&amp; !errors.Is(err, fs.ErrNotExist) </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">data, err := legacyData(root, filepath.Join(repo.dir, ".encryption"), 4096)
+        if err != nil &amp;&amp; !errors.Is(err, fs.ErrNotExist) </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if _, err := tx.Exec(`INSERT INTO accounts(name_key,repo_id,salt,password_hash,encryption)
+                VALUES ($1,$2,$3,$4,$5)`, key, a.Repo, a.Salt, a.Hash, data); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">dir := filepath.Join(repo.dir, "versions")
+        entries, err := legacyFiles(root, dir)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">for _, entry := range entries </span><span class="cov8" title="1">{
+                if strings.HasPrefix(entry.Name(), ".pending-") </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">path := filepath.Join(dir, entry.Name())
+                if err := repo.importVersion(tx, path); err != nil </span><span class="cov8" title="1">{
+                        return fmt.Errorf("import %s: %w", path, err)
+                }</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (repo repository) importVersion(tx *sql.Tx, path string) error <span class="cov8" title="1">{
+        ext := filepath.Ext(path)
+        id := strings.TrimSuffix(filepath.Base(path), ext)
+        deleted := ext == ".deleted"
+        if !versionID.MatchString(id) || (!deleted &amp;&amp; ext != ".json") </span><span class="cov0" title="0">{
+                return errors.New("invalid version filename")
+        }</span>
+        <span class="cov8" title="1">raw, err := legacyData(repo.root, path, maxRepoJSON)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">var v version
+        if deleted &amp;&amp; len(raw) == 0 </span><span class="cov8" title="1">{
+                // 旧服务已回收过该版本，空文件只保留删除标记。
+                v.Info.ID = id
+                v.BlockIDs = []string{}
+        }</span> else<span class="cov8" title="1"> if json.Unmarshal(raw, &amp;v) != nil || v.Info.ID != id || !v.valid() </span><span class="cov8" title="1">{
+                return errors.New("invalid version record")
+        }</span>
+        <span class="cov8" title="1">v.BlockIDs = sortedBlocks(v.BlockIDs)
+        for _, block := range v.BlockIDs </span><span class="cov8" title="1">{
+                if !blockID.MatchString(block) </span><span class="cov0" title="0">{
+                        return errors.New("invalid block reference")
+                }</span>
+                <span class="cov8" title="1">if !deleted </span><span class="cov8" title="1">{
+                        if err := repo.checkBlock(block); err != nil </span><span class="cov0" title="0">{
+                                return err
+                        }</span>
+                }
+        }
+        <span class="cov8" title="1">_, err = tx.Exec(insertVersion, versionArgs(repo.id, v, deleted)...)
+        return err</span>
+}
+</pre>
+		
+		<pre class="file" id="file7" style="display: none">package main
+
+import (
+        "bytes"
+        "context"
+        "database/sql"
+        "encoding/base64"
+        "encoding/json"
+        "errors"
+        "image/jpeg"
+        "io/fs"
+        "net/http"
+        "net/mail"
+        "regexp"
+        "strings"
+        "unicode/utf8"
+
+        "github.com/lib/pq"
+)
+
+// 旧账号只有用户名摘要，先保留原登录标识，首次登录成功后再补全用户名。
+const upgradeProfiles = `
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb;
+CREATE TABLE IF NOT EXISTS account_logins (
+ login_key text PRIMARY KEY,
+ repo_id text NOT NULL REFERENCES accounts(repo_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS logins_by_repo ON account_logins(repo_id);
+INSERT INTO account_logins SELECT name_key, repo_id FROM accounts WHERE profile IS NULL
+ ON CONFLICT DO NOTHING;`
+
+type profile struct {
+        Username string `json:"username"`
+        Email    string `json:"email"`
+        Phone    string `json:"phone"`
+        Avatar   string `json:"avatar"`
+}
+
+const defaultAvatar = "😅"
+const avatarPrefix = "data:image/jpeg;base64,"
+
+var phonePattern = regexp.MustCompile(`^\+?[1-9][0-9]{6,14}$`)
+
+func validAvatar(value string) bool <span class="cov8" title="1">{
+        switch value </span>{
+        case defaultAvatar, "😎", "🐱", "🐶", "🐼", "🐳":<span class="cov8" title="1">
+                return true</span>
+        }
+        <span class="cov8" title="1">enc, ok := strings.CutPrefix(value, avatarPrefix)
+        if !ok </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">raw, err := base64.StdEncoding.DecodeString(enc)
+        if err != nil || len(raw) &gt; 64&lt;&lt;10 </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+        if err != nil || cfg.Width &gt; 256 || cfg.Height &gt; 256 </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">_, err = jpeg.Decode(bytes.NewReader(raw))
+        return err == nil</span>
+}
+
+func (p *profile) normalize() bool <span class="cov8" title="1">{
+        p.Username = strings.TrimSpace(p.Username)
+        p.Email = strings.ToLower(strings.TrimSpace(p.Email))
+        p.Phone = strings.TrimSpace(p.Phone)
+        if p.Username == "" || utf8.RuneCountInString(p.Username) &gt; 32 || strings.ContainsAny(p.Username, "@\r\n\x00") || phonePattern.MatchString(p.Username) </span><span class="cov0" title="0">{
+                return false
+        }</span>
+        <span class="cov8" title="1">if p.Email != "" </span><span class="cov8" title="1">{
+                a, err := mail.ParseAddress(p.Email)
+                if err != nil || a.Address != p.Email || len(p.Email) &gt; 254 </span><span class="cov8" title="1">{
+                        return false
+                }</span>
+        }
+        <span class="cov8" title="1">if p.Phone != "" &amp;&amp; !phonePattern.MatchString(p.Phone) </span><span class="cov8" title="1">{
+                return false
+        }</span>
+        <span class="cov8" title="1">return (p.Email != "" || p.Phone != "") &amp;&amp; validAvatar(p.Avatar)</span>
+}
+
+func accountError(err error) error <span class="cov8" title="1">{
+        var pg *pq.Error
+        if errors.As(err, &amp;pg) &amp;&amp; pg.Code == "23505" </span><span class="cov8" title="1">{
+                return fs.ErrExist
+        }</span>
+        <span class="cov0" title="0">return err</span>
+}
+
+// 用户名和联系方式共用唯一约束，改名、解绑和换绑一起提交。
+func saveProfile(ctx context.Context, tx *sql.Tx, repo string, p profile) error <span class="cov8" title="1">{
+        raw, err := json.Marshal(p)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">_, err = tx.ExecContext(ctx, "UPDATE accounts SET name_key=$1, profile=$2 WHERE repo_id=$3", accountKey(p.Username), string(raw), repo)
+        if err != nil </span><span class="cov8" title="1">{
+                return accountError(err)
+        }</span>
+        <span class="cov8" title="1">if _, err := tx.ExecContext(ctx, "DELETE FROM account_logins WHERE repo_id=$1", repo); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">for _, name := range []string{p.Username, p.Email, p.Phone} </span><span class="cov8" title="1">{
+                if name == "" </span><span class="cov8" title="1">{
+                        continue</span>
+                }
+                <span class="cov8" title="1">_, err = tx.ExecContext(ctx, "INSERT INTO account_logins(login_key,repo_id) VALUES ($1,$2)", accountKey(name), repo)
+                if err != nil </span><span class="cov8" title="1">{
+                        return accountError(err)
+                }</span>
+        }
+        <span class="cov8" title="1">return tx.Commit()</span>
+}
+
+func (s *Store) readProfile(ctx context.Context, repo string) (profile, error) <span class="cov8" title="1">{
+        var raw []byte
+        var p profile
+        err := s.db.QueryRowContext(ctx, "SELECT profile FROM accounts WHERE repo_id=$1", repo).Scan(&amp;raw)
+        if err != nil || raw == nil </span><span class="cov8" title="1">{
+                return p, err
+        }</span>
+        <span class="cov8" title="1">err = json.Unmarshal(raw, &amp;p)
+        return p, err</span>
+}
+
+func (s *Store) accountProfile(w http.ResponseWriter, r *http.Request) <span class="cov8" title="1">{
+        repo := s.sessionRepo(w, r, false)
+        if repo == "" </span><span class="cov8" title="1">{
+                return
+        }</span>
+        <span class="cov8" title="1">var p profile
+        var err error
+        if r.Method == http.MethodPut </span><span class="cov8" title="1">{
+                if readJSON(w, r, &amp;p, 100&lt;&lt;10) != nil || !p.normalize() </span><span class="cov8" title="1">{
+                        http.Error(w, "invalid profile", http.StatusBadRequest)
+                        return
+                }</span>
+                <span class="cov8" title="1">var tx *sql.Tx
+                tx, err = s.db.BeginTx(r.Context(), nil)
+                if err == nil </span><span class="cov8" title="1">{
+                        defer func() </span><span class="cov8" title="1">{ _ = tx.Rollback() }</span>()
+                        <span class="cov8" title="1">err = saveProfile(r.Context(), tx, repo, p)</span>
+                }
+        } else<span class="cov8" title="1"> {
+                p, err = s.readProfile(r.Context(), repo)
+        }</span>
+        <span class="cov8" title="1">switch </span>{
+        case errors.Is(err, fs.ErrExist):<span class="cov8" title="1">
+                http.Error(w, "identifier already in use", http.StatusConflict)</span>
+        case err != nil:<span class="cov0" title="0">
+                http.Error(w, "profile unavailable", http.StatusInternalServerError)</span>
+        default:<span class="cov8" title="1">
+                w.Header().Set("Content-Type", "application/json")
+                _ = json.NewEncoder(w).Encode(p)</span>
+        }
+}
+</pre>
+		
+		<pre class="file" id="file8" style="display: none">package main
+
+import (
+        "context"
+        "crypto/rand"
+        "database/sql"
+        "encoding/json"
+        "errors"
+        "io"
+        "io/fs"
+        "net/http"
+        "os"
+        "path/filepath"
+        "regexp"
+        "slices"
+        "syscall"
+
+        "github.com/gin-gonic/gin"
+)
+
+var (
+        repoID     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+        blockID    = regexp.MustCompile(`^[a-f0-9]{64}$`)
+        errInvalid = errors.New("invalid repository request")
+)
+
+type repository struct {
+        root    *os.Root
+        dir, id string
+        db      *sql.DB
+}
+
+func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request) error) gin.HandlerFunc <span class="cov8" title="1">{
+        return func(c *gin.Context) </span><span class="cov8" title="1">{
+                w, r := c.Writer, c.Request
+                name := c.Param("repo")
+                r.SetPathValue("id", c.Param("id"))
+                root, err := os.OpenRoot(s.dir)
+                if err == nil </span><span class="cov8" title="1">{
+                        defer func() </span><span class="cov8" title="1">{ _ = root.Close() }</span>()
+                        <span class="cov8" title="1">err = serve(repository{root: root, dir: "repo-" + name, id: name, db: s.db}, w, r)</span>
+                }
+                <span class="cov8" title="1">var tooLarge *http.MaxBytesError
+                switch </span>{
+                case err == nil:<span class="cov8" title="1">
+                        return</span>
+                case errors.As(err, &amp;tooLarge):<span class="cov8" title="1">
+                        http.Error(w, "request too large", http.StatusRequestEntityTooLarge)</span>
+                case errors.Is(err, errInvalid), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, context.Canceled):<span class="cov8" title="1">
+                        http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)</span>
+                case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):<span class="cov8" title="1">
+                        http.NotFound(w, r)</span>
+                case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):<span class="cov8" title="1">
+                        http.Error(w, "insufficient storage", http.StatusInsufficientStorage)</span>
+                default:<span class="cov8" title="1">
+                        http.Error(w, "repository unavailable", http.StatusInternalServerError)</span>
+                }
+        }
+}
+
+const maxRepoJSON = 160 &lt;&lt; 20
+
+func readJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) error <span class="cov8" title="1">{
+        // 读到请求结束才能排除截断的上传
+        body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if json.Unmarshal(body, dst) != nil </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">return nil</span>
+}
+
+// 临时文件与发布目标同目录，硬链接只允许第一个写完的请求占用最终名称
+func publish(ctx context.Context, root *os.Root, path string, src io.Reader) error <span class="cov8" title="1">{
+        dir := filepath.Dir(path)
+        if err := root.MkdirAll(dir, 0700); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">tmp := filepath.Join(dir, ".pending-"+rand.Text())
+        f, err := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = root.Remove(tmp) }</span>()
+        <span class="cov8" title="1">n, err := io.Copy(f, src)
+        if err == nil &amp;&amp; n == 0 </span><span class="cov8" title="1">{
+                err = errInvalid
+        }</span>
+        <span class="cov8" title="1">if err == nil </span><span class="cov8" title="1">{
+                err = f.Sync()
+        }</span>
+        <span class="cov8" title="1">closeErr := f.Close()
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if closeErr != nil </span><span class="cov0" title="0">{
+                return closeErr
+        }</span>
+        <span class="cov8" title="1">if err := ctx.Err(); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return root.Link(tmp, path)</span>
+}
+
+func (repo repository) getEncryption(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        var data []byte
+        err := repo.db.QueryRowContext(r.Context(), "SELECT encryption FROM accounts WHERE repo_id=$1 AND encryption IS NOT NULL", repo.id).Scan(&amp;data)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "application/octet-stream")
+        _, err = w.Write(data)
+        return err</span>
+}
+
+func (repo repository) putEncryption(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        // 参数丢失时不能对已有密文重新设口令，否则查缺会复用旧密钥加密的块。
+        if _, err := repo.root.Stat(filepath.Join(repo.dir, "blocks")); err == nil </span><span class="cov8" title="1">{
+                http.Error(w, "repository not empty", http.StatusConflict)
+                return nil
+        }</span> else<span class="cov8" title="1"> if !errors.Is(err, fs.ErrNotExist) </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if len(data) == 0 </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">result, err := repo.db.ExecContext(r.Context(), `UPDATE accounts SET encryption=$2 WHERE repo_id=$1 AND encryption IS NULL
+                AND NOT EXISTS (SELECT 1 FROM versions WHERE repo_id=$1)`, repo.id, data)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">n, err := result.RowsAffected()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if n == 0 </span><span class="cov8" title="1">{
+                http.Error(w, "already initialized", http.StatusConflict)
+                return nil
+        }</span>
+        <span class="cov8" title="1">w.WriteHeader(http.StatusNoContent)
+        return nil</span>
+}
+
+func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        id := r.PathValue("id")
+        if !blockID.MatchString(id) </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        // 4 MiB 原始块之外还要容纳编码头和加密开销
+        <span class="cov8" title="1">body := http.MaxBytesReader(w, r.Body, 5&lt;&lt;20)
+        path := filepath.Join(repo.dir, "blocks", id)
+        err := publish(r.Context(), repo.root, path, body)
+        if errors.Is(err, fs.ErrExist) </span><span class="cov8" title="1">{
+                err = repo.checkBlock(id)
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">w.WriteHeader(http.StatusNoContent)
+        return nil</span>
+}
+
+func (repo repository) getBlock(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        id := r.PathValue("id")
+        if !blockID.MatchString(id) </span><span class="cov0" title="0">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">return repo.download(w, filepath.Join(repo.dir, "blocks", id), "application/octet-stream")</span>
+}
+
+func (repo repository) openObject(path string) (*os.File, error) <span class="cov8" title="1">{
+        st, err := repo.root.Lstat(path)
+        if err != nil </span><span class="cov8" title="1">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">if !st.Mode().IsRegular() || st.Size() == 0 </span><span class="cov8" title="1">{
+                return nil, errors.New("invalid repository object")
+        }</span>
+        <span class="cov8" title="1">return repo.root.Open(path)</span>
+}
+
+func (repo repository) checkBlock(id string) error <span class="cov8" title="1">{
+        f, err := repo.openObject(filepath.Join(repo.dir, "blocks", id))
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">return f.Close()</span>
+}
+
+func (repo repository) download(w http.ResponseWriter, path, contentType string) error <span class="cov8" title="1">{
+        f, err := repo.openObject(path)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = f.Close() }</span>()
+        <span class="cov8" title="1">w.Header().Set("Content-Type", contentType)
+        if _, err := io.Copy(w, f); err != nil </span><span class="cov0" title="0">{
+                // 已经开始响应，直接中断连接，避免把错误文本拼进密文
+                panic(http.ErrAbortHandler)</span>
+        }
+        <span class="cov8" title="1">return nil</span>
+}
+
+func (repo repository) queryMissing(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        var q struct {
+                BlockIDs []string `json:"block_ids"`
+        }
+        if err := readJSON(w, r, &amp;q, maxRepoJSON); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if q.BlockIDs == nil </span><span class="cov0" title="0">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">missing, err := repo.missing(r.Context(), sortedBlocks(q.BlockIDs))
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "application/json")
+        return json.NewEncoder(w).Encode(map[string][]string{"missing": missing})</span>
+}
+
+func sortedBlocks(ids []string) []string <span class="cov8" title="1">{
+        slices.Sort(ids)
+        return slices.Compact(ids)
+}</span>
+
+func (repo repository) missing(ctx context.Context, ids []string) ([]string, error) <span class="cov8" title="1">{
+        missing := make([]string, 0)
+        for _, id := range ids </span><span class="cov8" title="1">{
+                if err := ctx.Err(); err != nil </span><span class="cov0" title="0">{
+                        return nil, err
+                }</span>
+                <span class="cov8" title="1">if !blockID.MatchString(id) </span><span class="cov8" title="1">{
+                        return nil, errInvalid
+                }</span>
+                <span class="cov8" title="1">err := repo.checkBlock(id)
+                if errors.Is(err, fs.ErrNotExist) </span><span class="cov8" title="1">{
+                        missing = append(missing, id)
+                        continue</span>
+                }
+                <span class="cov8" title="1">if err != nil </span><span class="cov8" title="1">{
+                        return nil, err
+                }</span>
+        }
+        <span class="cov8" title="1">return missing, nil</span>
+}
+</pre>
+		
+		<pre class="file" id="file9" style="display: none">//go:build !linux &amp;&amp; !darwin
+
+package main
+
+import "os"
+
+// 没有目录独占锁的平台只下架版本，禁用物理回收
+func lockStorage(_ string) (*os.File, error) <span class="cov8" title="1">{ return nil, nil }</span>
+</pre>
+		
+		<pre class="file" id="file10" style="display: none">package main
+
+import (
+        "database/sql"
+        "encoding/json"
+        "errors"
+        "io"
+        "io/fs"
+        "os"
+        "path/filepath"
+        "strings"
+        "sync"
+        "time"
+)
+
+type Meta struct {
+        ID   string    `json:"id"`
+        Name string    `json:"name"`
+        Size int64     `json:"size"`
+        SHA  string    `json:"sha"`
+        At   time.Time `json:"at"`
+}
+
+type Store struct {
+        mu    sync.Mutex
+        db    *sql.DB
+        lock  *os.File
+        dir   string
+        metas []Meta
+}
+
+func NewStore(dir string) (*Store, error) <span class="cov8" title="1">{
+        s := &amp;Store{dir: dir}
+        if err := os.MkdirAll(filepath.Join(dir, "blobs"), 0o755); err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">raw, err := os.ReadFile(filepath.Join(dir, "meta.json"))
+        if errors.Is(err, fs.ErrNotExist) </span><span class="cov0" title="0">{
+                return s, nil
+        }</span>
+        <span class="cov8" title="1">if err != nil </span><span class="cov0" title="0">{
+                return nil, err
+        }</span>
+        // 坏元数据接着用，下次保存会拿空列表把原记录毁掉
+        <span class="cov8" title="1">if err := json.Unmarshal(raw, &amp;s.metas); err != nil </span><span class="cov8" title="1">{
+                return nil, err
+        }</span>
+        <span class="cov8" title="1">return s, nil</span>
+}
+
+func (s *Store) Put(r io.Reader, name string) (Meta, error) <span class="cov0" title="0">{
+        return Meta{}, nil
+}</span>
+
+// List 返回全部元数据的副本，调用方改动不影响仓库内部
+func (s *Store) List() []Meta <span class="cov8" title="1">{
+        s.mu.Lock()
+        defer s.mu.Unlock()
+        out := make([]Meta, len(s.metas))
+        copy(out, s.metas)
+        return out
+}</span>
+
+// Open 按 id 找元数据，返回一份拷贝。id 以后会拼进 blobs 的路径，长得像路径的按不存在处理
+func (s *Store) Open(id string) (*Meta, error) <span class="cov8" title="1">{
+        s.mu.Lock()
+        defer s.mu.Unlock()
+
+        // 反斜杠只在 Windows 上是路径分隔符，Linux 上 filepath.IsLocal 会放行
+        if !filepath.IsLocal(id) || strings.ContainsRune(id, '\\') </span><span class="cov8" title="1">{
+                return nil, os.ErrNotExist
+        }</span>
+        <span class="cov8" title="1">for i := range s.metas </span><span class="cov8" title="1">{
+                if s.metas[i].ID == id </span><span class="cov8" title="1">{
+                        m := s.metas[i]
+                        return &amp;m, nil
+                }</span>
+        }
+        <span class="cov8" title="1">return nil, os.ErrNotExist</span>
+}
+</pre>
+		
+		<pre class="file" id="file11" style="display: none">package main
+
+import (
+        "encoding/json"
+        "net/http"
+        "regexp"
+        "time"
+
+        "github.com/lib/pq"
+)
+
+var versionID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+type versionInfo struct {
+        ID        string    `json:"id"`
+        CreatedAt time.Time `json:"created_at"`
+}
+
+type version struct {
+        Info     versionInfo `json:"info"`
+        BlockIDs []string    `json:"block_ids"`
+        Manifest []byte      `json:"manifest"`
+}
+
+func (v version) valid() bool <span class="cov8" title="1">{
+        return versionID.MatchString(v.Info.ID) &amp;&amp; !v.Info.CreatedAt.IsZero() &amp;&amp; len(v.Manifest) &gt; 0 &amp;&amp; v.BlockIDs != nil
+}</span>
+
+func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        var v version
+        if err := readJSON(w, r, &amp;v, maxRepoJSON); err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if !v.valid() </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">v.BlockIDs = sortedBlocks(v.BlockIDs)
+        missing, err := repo.missing(r.Context(), v.BlockIDs)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if len(missing) != 0 </span><span class="cov8" title="1">{
+                http.Error(w, "missing blocks", http.StatusConflict)
+                return nil
+        }</span>
+        <span class="cov8" title="1">ctx := r.Context()
+        args := versionArgs(repo.id, v, false)
+        result, err := repo.db.ExecContext(ctx, insertVersion+" ON CONFLICT DO NOTHING", args...)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">n, err := result.RowsAffected()
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">if n == 0 </span><span class="cov8" title="1">{
+                // 响应丢失后只接受完全相同的重试，不能覆盖旧版或复活已删 ID。
+                var same bool
+                err = repo.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM versions
+                        WHERE repo_id=$1 AND id=$2 AND created_sec=$3 AND created_ns=$4
+                        AND block_ids=$5 AND manifest=$6 AND deleted=$7)`, args...).Scan(&amp;same)
+                if err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">if !same </span><span class="cov8" title="1">{
+                        http.Error(w, "version ID already in use", http.StatusConflict)
+                        return nil
+                }</span>
+        }
+        <span class="cov8" title="1">w.WriteHeader(http.StatusNoContent)
+        return nil</span>
+}
+
+const insertVersion = `INSERT INTO versions(repo_id,id,created_sec,created_ns,block_ids,manifest,deleted)
+        VALUES ($1,$2,$3,$4,$5,$6,$7)`
+
+func versionArgs(repoID string, v version, deleted bool) []any <span class="cov8" title="1">{
+        if deleted </span><span class="cov8" title="1">{
+                v.Manifest = nil
+        }</span>
+        <span class="cov8" title="1">return []any{repoID, v.Info.ID, v.Info.CreatedAt.Unix(), v.Info.CreatedAt.Nanosecond(), pq.Array(v.BlockIDs), v.Manifest, deleted}</span>
+}
+
+func (repo repository) getVersion(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        var v version
+        v.Info.ID = r.PathValue("id")
+        if !versionID.MatchString(v.Info.ID) </span><span class="cov8" title="1">{
+                return errInvalid
+        }</span>
+        <span class="cov8" title="1">var sec, ns int64
+        err := repo.db.QueryRowContext(r.Context(), `SELECT created_sec,created_ns,block_ids,manifest FROM versions
+                WHERE repo_id=$1 AND id=$2 AND NOT deleted`, repo.id, v.Info.ID).Scan(&amp;sec, &amp;ns, pq.Array(&amp;v.BlockIDs), &amp;v.Manifest)
+        if err != nil </span><span class="cov8" title="1">{
+                return err
+        }</span>
+        <span class="cov8" title="1">v.Info.CreatedAt = time.Unix(sec, ns).UTC()
+        w.Header().Set("Content-Type", "application/json")
+        return json.NewEncoder(w).Encode(v)</span>
+}
+
+func (repo repository) listVersions(w http.ResponseWriter, r *http.Request) error <span class="cov8" title="1">{
+        rows, err := repo.db.QueryContext(r.Context(), `SELECT id,created_sec,created_ns FROM versions WHERE repo_id=$1 AND NOT deleted
+                ORDER BY created_sec DESC,created_ns DESC,id`, repo.id)
+        if err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">defer func() </span><span class="cov8" title="1">{ _ = rows.Close() }</span>()
+        <span class="cov8" title="1">list := make([]versionInfo, 0)
+        for rows.Next() </span><span class="cov8" title="1">{
+                var id string
+                var sec, ns int64
+                if err := rows.Scan(&amp;id, &amp;sec, &amp;ns); err != nil </span><span class="cov0" title="0">{
+                        return err
+                }</span>
+                <span class="cov8" title="1">list = append(list, versionInfo{ID: id, CreatedAt: time.Unix(sec, ns).UTC()})</span>
+        }
+        <span class="cov8" title="1">if err := rows.Err(); err != nil </span><span class="cov0" title="0">{
+                return err
+        }</span>
+        <span class="cov8" title="1">w.Header().Set("Content-Type", "application/json")
+        return json.NewEncoder(w).Encode(list)</span>
+}
+</pre>
+		
+		</div>
+	</body>
+	<script>
+	(function() {
+		var files = document.getElementById('files');
+		var visible;
+		files.addEventListener('change', onChange, false);
+		function select(part) {
+			if (visible)
+				visible.style.display = 'none';
+			visible = document.getElementById(part);
+			if (!visible)
+				return;
+			files.value = part;
+			visible.style.display = 'block';
+			location.hash = part;
+		}
+		function onChange() {
+			select(files.value);
+			window.scrollTo(0, 0);
+		}
+		if (location.hash != "") {
+			select(location.hash.substr(1));
+		}
+		if (!visible) {
+			select("file0");
+		}
+	})();
+	</script>
+</html>
