@@ -5,6 +5,11 @@ export function targetKind(task: { target_kind?: string }): TargetKind {
   return 'archive'
 }
 
+// 仓库始终加密，归档看任务标记
+export function needsPassword(task: { target_kind?: string; encrypted?: boolean }): boolean {
+  return targetKind(task) !== 'archive' || !!task.encrypted
+}
+
 export const targetLabels: Record<TargetKind, string> = {
   archive: '单文件归档',
   local_repository: '本地仓库',

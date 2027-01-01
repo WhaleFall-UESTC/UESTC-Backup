@@ -22,7 +22,7 @@ function dotClass(r: RunRecord): string {
 
 function runLabel(r: RunRecord): string {
   if (r.kind !== 'backup') return kindLabel(r.kind)
-  return r.trigger === 'scheduled' ? '定时备份' : '手动备份'
+  return r.trigger === 'scheduled' ? '定时备份' : r.trigger === 'realtime' ? '实时备份' : '手动备份'
 }
 
 const summaries = computed(() =>
