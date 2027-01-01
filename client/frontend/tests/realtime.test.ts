@@ -27,34 +27,44 @@ test('任务绑定带上 realtime，关着的是 undefined', async () => {
   assert.equal(new tasks.Task({ id: '1' }).realtime, undefined)
 })
 
-test('三种目标都显示文件变化时备份，归档附覆盖提示，按版数保留时提示版本增多', async () => {
+test('三种目标都显示定时周期和实时开关', async () => {
   const Options = (await server.ssrLoadModule('/src/components/AutoRunOptions.vue')).default
-  const props = { interval: '', realtime: true, encrypted: false, countRetention: false, saved: null, unlocked: false }
+  const props = { interval: 'day', realtime: true, encrypted: false, countRetention: false, saved: null, unlocked: false }
   for (const kind of ['archive', 'local_repository', 'remote_repository']) {
     const html = await renderToString(createSSRApp(Options, { ...props, kind }))
-    assert.match(html, /文件变化时备份/)
-    assert.match(html, /type="checkbox"/)
-    assert.match(html, /应用没开时的变化/)
+    assert.match(html, /<option[^>]*value=""[^>]*>停用<\/option>/)
+    assert.match(html, /<option[^>]*value="hour"[^>]*>每小时<\/option>/)
+    assert.match(html, /<option(?=[^>]*value="day")(?=[^>]*selected)[^>]*>每天<\/option>/)
+    assert.match(html, /<option[^>]*value="week"[^>]*>每周<\/option>/)
+    assert.match(html, /<input(?=[^>]*type="checkbox")(?=[^>]*checked)[^>]*>/)
+    assert.doesNotMatch(html, /应用没开时的变化|覆盖同一份归档|定时备份仅适用于增量仓库/)
   }
-  const archive = await renderToString(createSSRApp(Options, { ...props, kind: 'archive' }))
-  assert.match(archive, /覆盖同一份归档/)
-  assert.match(archive, /定时备份仅适用于增量仓库/)
-  assert.doesNotMatch(archive, /凭据管理器|手动备份/)
-  const local = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', countRetention: true }))
-  assert.match(local, /保留最近 N 版/)
-  assert.doesNotMatch(local, /覆盖同一份归档/)
-  // 要口令的任务没查到口令时，面板里给出提醒；有口令或没开自动备份就不提醒
-  assert.match(local, /class="alert tone-warn[^"]*"[^>]*role="alert"/)
-  assert.match(local, /请立即手动备份并输入口令，否则自动备份不会生效/)
-  const ready = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', unlocked: true }))
-  assert.match(ready, /需先手动备份一次/)
-  assert.doesNotMatch(ready, /手动备份并输入口令/)
-  const off = await renderToString(createSSRApp(Options, { ...props, kind: 'local_repository', realtime: false, unlocked: false }))
-  assert.doesNotMatch(off, /应用没开时的变化|保留最近 N 版|凭据管理器|手动备份/)
-  // 加密归档开了实时也要口令，提示和定时共用
-  const encrypted = await renderToString(createSSRApp(Options, { ...props, kind: 'archive', encrypted: true }))
-  assert.match(encrypted, /手动备份一次/)
-  assert.match(encrypted, /手动备份并输入口令/)
+  const plain = await renderToString(createSSRApp(Options, { ...props, kind: 'archive' }))
+  assert.doesNotMatch(plain, /凭据管理器|手动备份/)
+
+  const store = await server.ssrLoadModule('/src/store/tasks.ts')
+  store.canSaveScheduleCredential.value = true
+  try {
+    const credentialHint = '手动备份成功后，口令将保存到 Windows 凭据管理器'
+    const encrypted = { ...props, kind: 'archive', encrypted: true }
+    const locked = await renderToString(createSSRApp(Options, { ...encrypted, realtime: false }))
+    assert.match(locked, /role="alert"/)
+    assert.ok(locked.includes(credentialHint + '</p>'))
+    const ready = await renderToString(createSSRApp(Options, { ...encrypted, unlocked: true }))
+    assert.doesNotMatch(ready, /role="alert"/)
+    assert.ok(ready.includes(credentialHint + '</p>'))
+    const off = await renderToString(createSSRApp(Options, { ...encrypted, interval: '', realtime: false }))
+    assert.doesNotMatch(off, /role="alert"|凭据管理器|手动备份/)
+  } finally {
+    store.canSaveScheduleCredential.value = false
+  }
+})
+
+test('dbkp 的保留策略只有默认选中的覆盖', async () => {
+  const Options = (await server.ssrLoadModule('/src/components/RetentionOptions.vue')).default
+  const html = await renderToString(createSSRApp(Options, { mode: 'count', amount: 5, path: 'A.dbkp', archive: true }))
+  assert.match(html, /<input(?=[^>]*type="radio")(?=[^>]*checked)[^>]*>覆盖/)
+  assert.doesNotMatch(html, /保留全部|最近 N 版|最近 N 天|预览到期版本/)
 })
 
 const task = { id: '1', name: 'Notes', source: 'D:\\Docs', destination: 'E:\\Backup\\notes.dbkp', algorithm: 'none', encrypted: false }
