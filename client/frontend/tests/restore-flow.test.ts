@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, afterEach, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { effectScope } from 'vue'
+import { effectScope, nextTick, ref } from 'vue'
 import { createServer, type ViteDevServer } from 'vite'
 import type { useRestoreFlow as createFlow } from '../src/restore-flow'
 
@@ -76,8 +76,8 @@ after(async () => {
   await server.close()
 })
 
-function wizard(confirm = (_path: string) => true) {
-  return scope.run(() => useRestoreFlow(confirm))!
+function wizard(confirm = (_path: string) => true, visible = ref(true)) {
+  return scope.run(() => useRestoreFlow(confirm, visible))!
 }
 
 async function finish(id: string, kind: string, state: string, code = 0) {
@@ -98,6 +98,108 @@ async function chooseVersion(flow: ReturnType<typeof wizard>, path = local) {
   flow.password.value = 'pass'
   await flow.next()
   assert.equal(flow.step.value, 'version')
+}
+
+test('远端版本浏览只读文件清单，切换版本后使用新清单', async () => {
+  const calls: string[] = []
+  app.StartRepositoryVerify = async () => assert.fail('远端浏览不启动整版校验')
+  app.BrowseRepository = async (_path, id) => {
+    calls.push(id)
+    return { code: 0, records: records.map(record => ({ ...record, path: id + '.txt' })) }
+  }
+  const flow = wizard()
+  await chooseVersion(flow, remote)
+  await flow.next()
+  assert.equal(flow.step.value, 'files')
+  assert.equal(flow.records.value[0].path, 'new.txt')
+  assert.equal(flow.verifyStatus.value, null)
+  flow.prev()
+  flow.versionID.value = 'old'
+  await flow.next()
+  assert.equal(flow.step.value, 'files')
+  assert.equal(flow.records.value[0].path, 'old.txt')
+  assert.deepEqual(calls, ['new', 'old'])
+})
+
+test('本地仓库后台校验完成后进入文件选择', async () => {
+  const visible = ref(true)
+  const flow = wizard(undefined, visible)
+  await chooseVersion(flow)
+  await flow.next()
+  visible.value = false
+  await nextTick()
+  visible.value = true
+  assert.equal(flow.view.value, 'progress')
+  assert.equal(flow.verifying.value, true)
+  assert.equal(flow.running.value, true)
+  visible.value = false
+  await finish('verify', 'verify', 'done')
+  visible.value = true
+  assert.equal(flow.step.value, 'files')
+  assert.match(flow.verifyStatus.value?.text ?? '', /校验通过/)
+})
+
+test('还原向导切页保留口令、勾选、目标和进行中的作业', async () => {
+  const visible = ref(true)
+  const flow = wizard(undefined, visible)
+  app.InspectArchive = async () => ({ code: 0, encrypted: true })
+  await flow.openArchive(archive)
+  flow.password.value = 'pass'
+  visible.value = false
+  await nextTick()
+  visible.value = true
+  assert.equal(flow.step.value, 'password')
+  assert.equal(flow.password.value, 'pass')
+  await flow.next()
+  flow.selectFiles({ only, files: 1, bytes: 42 })
+  visible.value = false
+  await nextTick()
+  visible.value = true
+  assert.equal(flow.step.value, 'files')
+  await flow.next()
+  flow.target.value = 'D:/restored'
+  visible.value = false
+  await nextTick()
+  visible.value = true
+  assert.equal(flow.step.value, 'options')
+  assert.equal(flow.target.value, 'D:/restored')
+  await flow.next()
+  visible.value = false
+  await nextTick()
+  visible.value = true
+  assert.equal(flow.view.value, 'progress')
+  assert.equal(flow.running.value, true)
+})
+
+for (const state of ['done', 'failed', 'cancelled']) {
+  test('后台还原完成后切页保留结果，成功页仅显示一次 ' + state, async () => {
+    const visible = ref(true)
+    const flow = wizard(undefined, visible)
+    await flow.openArchive(archive)
+    flow.selectFiles({ only, files: 1, bytes: 42 })
+    await flow.next()
+    flow.target.value = 'D:/restored'
+    await flow.next()
+    visible.value = false
+    await finish('restore', 'restore', state)
+    assert.equal(flow.displayJob.value?.state, state)
+    visible.value = true
+    await nextTick()
+    assert.equal(flow.view.value, 'progress')
+    assert.equal(flow.displayJob.value?.state, state)
+    visible.value = false
+    await nextTick()
+    visible.value = true
+    await nextTick()
+    assert.equal(flow.view.value, state === 'done' ? 'pick' : 'progress')
+    if (state === 'done') assert.equal(flow.displayJob.value, null)
+    else {
+      assert.equal(flow.displayJob.value?.state, state)
+      flow.again()
+      assert.equal(flow.step.value, 'options')
+      assert.equal(flow.target.value, 'D:/restored')
+    }
+  })
 }
 
 test('任务归档直进文件选择，部分还原沿用原位置，覆盖先确认', async () => {
@@ -301,7 +403,6 @@ for (const stage of ['open', 'browse', 'start', 'result', 'delete']) {
       await chooseVersion(flow, remote)
       if (stage === 'browse') app.BrowseRepository = async () => ({ ...unlocked, ...expired })
       await flow.next()
-      await finish('verify', 'verify', 'done')
       if (stage === 'start' || stage === 'result') {
         flow.selectFiles({ only, files: 1, bytes: 42 })
         await flow.next()
@@ -310,10 +411,6 @@ for (const stage of ['open', 'browse', 'start', 'result', 'delete']) {
         await flow.next()
         if (stage === 'result') {
           await finish('restore', 'restore', 'failed', ErrCode.RemoteLoginRequired)
-          const resumed = wizard()
-          resumed.resumeFinished()
-          assert.equal(resumed.view.value, 'remote')
-          assert.equal(resumed.remoteLoginPath.value, remote)
         }
       }
     }
