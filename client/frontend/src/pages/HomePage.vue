@@ -5,7 +5,7 @@ import type { Snapshot, Task } from '../api'
 import { ApiError, ErrCode } from '../api'
 import { activeTarget } from '../store/account'
 import { displayPath, targetKind } from '../task-target'
-import { loadTasks, savedSchedules, savesCredential, tasks, tasksError, taskQuery } from '../store/tasks'
+import { loadTasks, lockedTasks, savedSchedules, savesCredential, tasks, tasksError, taskQuery } from '../store/tasks'
 import { currentPage, openEditor, openRestoreTask, openTaskHistory } from '../store/nav'
 import { currentJob, lastJob, verifyJobs } from '../store/jobs'
 import { notify } from '../store/notices'
@@ -30,6 +30,8 @@ const shown = computed(() => {
   if (!q) return tasks.value
   return tasks.value.filter((t) => [t.name, t.source, displayPath(t.destination)].some((s) => s.toLowerCase().includes(q)))
 })
+
+const lockedNames = computed(() => lockedTasks.value.map((t) => `「${t.name}」`).join('、'))
 
 // 输入法组合期间的 input 也要参与筛选，不能只等 v-model 提交
 function updateTaskQuery(event: Event) {
@@ -239,6 +241,14 @@ function cancelRunning() {
         </div>
       </div>
 
+      <div v-if="lockedTasks.length" class="alert tone-warn locked-alert" role="alert">
+        <svg class="ico"><use href="#i-alert-triangle" /></svg>
+        <div>
+          <strong>请立即手动备份并输入口令，否则自动备份不会生效</strong>
+          <p>{{ lockedNames }}开了定时或实时备份，但还没有口令。</p>
+        </div>
+      </div>
+
       <TaskTable
         v-if="shown.length && homeView === 'details'"
         :tasks="shown"
@@ -265,3 +275,9 @@ function cancelRunning() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.locked-alert {
+  margin-bottom: 16px;
+}
+</style>

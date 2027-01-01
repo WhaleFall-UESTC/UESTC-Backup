@@ -86,6 +86,29 @@ test('运行记录把实时、定时和手动备份分开标', async () => {
   assert.match(html, /手动备份 — 成功/)
 })
 
+test('首页对没有口令的定时和实时任务给出提醒，解锁后消失', async () => {
+  const HomePage = (await server.ssrLoadModule('/src/pages/HomePage.vue')).default as Component
+  const store = await server.ssrLoadModule('/src/store/tasks.ts')
+  const live = { ...task, id: '9', realtime: true, target_kind: 'remote_repository', destination: 'https://example.test/repos/x' }
+  const daily = { ...task, id: '8', name: 'DDIA', target_kind: 'local_repository', destination: 'E:\\DDIA', schedule: { interval: 'day', next_run: 0 } }
+  const reply = (locked: string[]) => async () =>
+    ({ code: 0, tasks: [live, daily], locked_schedules: locked, saved_schedules: [], can_save_schedule_credential: false })
+  Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply(['9', '8']) } } } }, configurable: true })
+  try {
+    await store.loadTasks()
+    const html = await renderToString(createSSRApp(HomePage))
+    assert.match(html, /class="alert tone-warn[^"]*"[^>]*role="alert"/)
+    assert.match(html, /请立即手动备份并输入口令/)
+    assert.match(html, /「Notes」、「DDIA」/)
+    Object.defineProperty(globalThis, 'window', { value: { go: { main: { App: { ListTasks: reply([]) } } } }, configurable: true })
+    await store.loadTasks()
+    assert.doesNotMatch(await renderToString(createSSRApp(HomePage)), /手动备份并输入口令/)
+  } finally {
+    Reflect.deleteProperty(globalThis, 'window')
+    store.tasks.value = []
+  }
+})
+
 test('realtime 随任务存进去，口令只替需要口令的自动备份任务保存', async () => {
   let added: Record<string, unknown> | undefined
   const App = { AddTask: async (t: Record<string, unknown>) => { added = t; return { code: 0 } } }

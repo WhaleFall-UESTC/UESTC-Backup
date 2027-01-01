@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import * as api from '../api'
 import type { RunRecord, Task } from '../api'
 import { fmtTime } from '../format'
@@ -23,6 +23,9 @@ export function scheduleStatus(task: Task): string {
 export function realtimeStatus(task: Task): string {
   return lockedSchedules.value.includes(task.id) ? '待解锁' : '监视中'
 }
+
+// 没有口令的定时和实时任务，首页提醒先手动备份
+export const lockedTasks = computed(() => tasks.value.filter((t) => lockedSchedules.value.includes(t.id)))
 
 // 自动备份要口令的任务，Windows 上手动备份成功后顺手把口令存进凭据管理器
 export function savesCredential(task: Task): boolean {
