@@ -54,6 +54,7 @@ async function askBackup(t: Task) {
   const remote = targetKind(t) === 'remote_repository'
   if (targetKind(t) !== 'archive' || t.encrypted) {
     if (remote) {
+      // 先确认登录账号仍有权访问目标仓库，再弹窗索取解密用的仓库口令
       const owner = activeTarget.value
       if (!owner) return
       try {

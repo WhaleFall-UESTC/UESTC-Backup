@@ -90,6 +90,7 @@ func recordJob(j *job, started time.Time) error {
 		record.Error = j.result.Message
 		record.Code = j.result.Code
 	}
+	// 作业运行期间可能发生账号切换，结果始终写给启动作业的人
 	return j.workspace.appendHistory(record)
 }
 

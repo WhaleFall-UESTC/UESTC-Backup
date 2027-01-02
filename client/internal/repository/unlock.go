@@ -66,6 +66,7 @@ func (l *Local) Unlock(ctx context.Context, password string, initialize bool) (*
 	return c, nil
 }
 
+// 本地和远端仓库使用相同的解锁参数。换一台电脑时，读回这些参数再输入原口令就能得到相同的密钥
 func newMetadata(password string) (*Codec, []byte, error) {
 	header := append([]byte{envelopeVersion}, make([]byte, 32)...)
 	rand.Read(header[1:])
@@ -78,6 +79,7 @@ func newMetadata(password string) (*Codec, []byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	// 头部记录格式、随机盐和计算轮数，后面附上加密的校验文本，供下次解锁时验证口令
 	return c, append(header, sealed...), nil
 }
 

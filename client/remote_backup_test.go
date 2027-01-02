@@ -186,6 +186,7 @@ func TestRemoteBackupVersions(t *testing.T) {
 	if r := app.AddTask(task); r.Code != 0 {
 		t.Fatal(r.Message)
 	}
+	// 样本恰好占两个 4 MiB 块，笔记单独占一块。用三次备份的实际上传量检查跨版本复用
 	first := append(bytes.Repeat([]byte("first-part-12345"), 1<<18), bytes.Repeat([]byte("second-part-6789"), 1<<18)...)
 	second := bytes.Clone(first)
 	second[0]++
@@ -200,6 +201,7 @@ func TestRemoteBackupVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFixture(t, filepath.Join(src, remoteSample), second)
+	// 改一个字节只重传第一个块，删除笔记只改变清单。紧接着再备份一次就只需上传清单
 	checkTransfer(t, app, probe, pass, 1)
 	checkTransfer(t, app, probe, pass, 0)
 	if s := runRemoteJob(t, app.StartBackup("remote", rand.Text())); s.Result.Code != int(errs.WrongPassword) {

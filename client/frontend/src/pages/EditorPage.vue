@@ -41,6 +41,7 @@ const localDir = ref('')
 const remoteTarget = ref('')
 const mode = ref('all')
 const amount = ref<number | ''>('')
+// 单文件归档没有仓库版本。切回归档模式时忽略之前在仓库页签填写的保留策略
 const retention = computed(() => kind.value === 'archive' ? { mode: '', value: 0 } : retentionPolicy(mode.value, amount.value))
 const targetDir = computed({
   get: () => kind.value === 'local_repository' ? localDir.value : destDir.value,
@@ -276,6 +277,7 @@ onMounted(async () => {
     remoteTarget.value = t.destination
     return
   }
+  // 先回填还能识别的文件名。旧路径有误时引导用户重新选目录，避免保存到意外的位置
   const parts = await api.splitArchivePath(t.destination)
   destDir.value = parts.dir
   destFile.value = parts.file

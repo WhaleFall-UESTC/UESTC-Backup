@@ -16,6 +16,7 @@ export const lastJob = ref<Snapshot | null>(null)
 export const verifyJobs = new Map<string, api.Task>()
 
 function apply(s: Snapshot, owner = '') {
+  // 作业在后台继续运行。丢弃其他账号的进度和结束事件，避免将结果写到同名任务上
   if (owner !== activeTarget.value) return
   if (s.state === 'running') {
     currentJob.value = s

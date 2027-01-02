@@ -35,6 +35,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 		w, r := c.Writer, c.Request
 		name := c.Param("repo")
 		r.SetPathValue("id", c.Param("id"))
+		// 用同一个仓库 ID 对应数据库里的记录和磁盘上的 repo-<ID> 目录
 		root, err := os.OpenRoot(s.dir)
 		if err == nil {
 			defer func() { _ = root.Close() }()
@@ -50,6 +51,7 @@ func (s *Store) inRepo(serve func(repository, http.ResponseWriter, *http.Request
 			http.Error(w, "invalid or incomplete upload", http.StatusBadRequest)
 		case errors.Is(err, fs.ErrNotExist), errors.Is(err, sql.ErrNoRows):
 			http.NotFound(w, r)
+		// 磁盘已满和账号写满配额都返回 507，让客户端提示释放空间，同时隐藏服务器上的实际路径
 		case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
 			http.Error(w, "insufficient storage", http.StatusInsufficientStorage)
 		default:
@@ -72,7 +74,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) erro
 	return nil
 }
 
-// 临时文件与发布目标同目录，硬链接只允许第一个写完的请求占用最终名称
+// 先在目标目录写临时文件，写完才用硬链接创建正式文件名，避免其他请求读到半个块
 func publish(ctx context.Context, root *os.Root, path string, src io.Reader) error {
 	dir := filepath.Dir(path)
 	if err := root.MkdirAll(dir, 0700); err != nil {
@@ -101,6 +103,7 @@ func publish(ctx context.Context, root *os.Root, path string, src io.Reader) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// 两个请求同时上传同一块，只有一个能创建硬链接，另一个会得到 fs.ErrExist
 	return root.Link(tmp, path)
 }
 
@@ -156,6 +159,7 @@ func (repo repository) putBlock(w http.ResponseWriter, r *http.Request) error {
 	body := http.MaxBytesReader(w, r.Body, 5<<20)
 	path := filepath.Join(repo.dir, "blocks", id)
 	err := publish(r.Context(), repo.root, path, body)
+	// 上次上传可能成功但响应丢失。这里只确认已有文件非空且能打开，客户端读取时再校验内容
 	if errors.Is(err, fs.ErrExist) {
 		err = repo.checkBlock(id)
 	}
@@ -240,6 +244,7 @@ func (repo repository) missing(ctx context.Context, ids []string) ([]string, err
 			return nil, errInvalid
 		}
 		err := repo.checkBlock(id)
+		// 只有文件不存在才需要补传，权限不足或读盘失败应让本次查缺失败
 		if errors.Is(err, fs.ErrNotExist) {
 			missing = append(missing, id)
 			continue

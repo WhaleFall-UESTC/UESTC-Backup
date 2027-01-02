@@ -45,6 +45,7 @@ func (s *RemoteSession) startRepositoryBackup(t tasks.Task, algo backup.Algorith
 			}})
 		result := &Result{Skipped: len(skips), Skips: skipInfos(skips), Excluded: excluded}
 		err = repositoryBackupError(t, err)
+		// 上传量只统计实际发往远端的块和清单。文件完全没变时也能新增一版，上传块数可以为零
 		if remote, ok := store.(*repository.Remote); ok {
 			result.UploadedBlocks = remote.UploadedBlocks
 			result.UploadedManifests = remote.UploadedManifests
@@ -76,7 +77,7 @@ func repositoryBackupError(t tasks.Task, err error) error {
 	return err
 }
 
-// 主动排除不算漏读，清理失败也不改变已经提交的备份结果
+// 漏读文件时保留旧版，以免删掉这些文件最后一份完整备份。用户主动排除的文件不算漏读
 func (r *Result) applyRetention(ctx context.Context, store repository.EncryptedStore, policy repository.Retention, password string, backupErr error) {
 	if backupErr != nil || ctx.Err() != nil || r.Code != 0 || r.Skipped != 0 || len(r.Skips) != 0 || policy.Value == 0 {
 		return
@@ -84,6 +85,7 @@ func (r *Result) applyRetention(ctx context.Context, store repository.EncryptedS
 	n, err := backup.ApplyRetention(ctx, store, policy, password, time.Now())
 	r.ExpiredVersions = n
 	if err != nil {
+		// 此时新版已经提交，清理失败单独提示，避免让用户以为需要重新备份
 		r.RetentionWarning = err.Error()
 	}
 }

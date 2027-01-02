@@ -197,6 +197,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
       if (handleRemoteLogin(code, path, errorMessage(e))) return
       if (code === ErrCode.WrongPassword) return retryPassword()
       notify('fail', '无法删除版本', errorMessage(e))
+      // 所选版本可能已在另一台设备上删除。这时也要重新拉取列表，不能继续显示失效的版本
       if (code !== ErrCode.InvalidArgument) return
     } finally {
       loading.value = false
@@ -206,6 +207,7 @@ export function useRestoreFlow(confirmOverwrite: (target: string) => boolean, vi
     const original = source.value?.source ?? ''
     setSource(null)
     await openRepository(path, true, original)
+    // 只在原仓库仍有可选版本时沿用口令，避免把旧口令带到其他仓库
     if (remotePath.value === path && versionID.value) {
       password.value = key
       step.value = 'version'

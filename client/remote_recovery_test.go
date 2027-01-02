@@ -119,6 +119,7 @@ func runRecoveryClient(t *testing.T) {
 		t.Fatalf("LoginRemote() = %d, %s, want one repository", r.Code, r.Message)
 	}
 	t.Logf("client %s/%s: empty tasks and history, HTTPS login OK", runtime.GOOS, runtime.GOARCH)
+	// 两个进程各自生成相同的样本，供还原端逐字节比对，不依赖备份端的源文件
 	sample := append(bytes.Repeat([]byte{1}, 4<<20), bytes.Repeat([]byte{2}, 4<<20)...)
 	switch *recoveryStage {
 	case "backup":
@@ -163,6 +164,7 @@ func restoreRecoveryVersions(t *testing.T, app *App, path, pass string, sample [
 	if repo.Code != 0 || len(repo.Versions) != 2 {
 		t.Fatalf("OpenRemoteRepository() = %+v, want two versions", repo)
 	}
+	// 版本列表从新到旧。旧版只取已删的笔记，新版完整还原，核对修改过的首块和复用的尾块
 	for i, tc := range []struct {
 		id    string
 		files int

@@ -34,6 +34,7 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 	if !v.valid() {
 		return errInvalid
 	}
+	// 文件按 A、B、A 拼接时，查缺只需检查 A、B 各一次。还原顺序保留在加密清单里
 	v.BlockIDs = sortedBlocks(v.BlockIDs)
 	missing, err := repo.missing(r.Context(), v.BlockIDs)
 	if err != nil {
@@ -45,6 +46,7 @@ func (repo repository) commitVersion(w http.ResponseWriter, r *http.Request) err
 	}
 	ctx := r.Context()
 	args := versionArgs(repo.id, v, false)
+	// 块上传成功还不会出现在还原列表中，清单和块引用一起写入这行记录才算完成一次备份
 	result, err := repo.db.ExecContext(ctx, insertVersion+" ON CONFLICT DO NOTHING", args...)
 	if err != nil {
 		return err

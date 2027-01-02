@@ -57,6 +57,7 @@ func (r *Remote) request(ctx context.Context, method, path string, body io.Reade
 		}
 		return nil, errs.Wrap(errors.New("远端仓库连接中断，请检查网络后重试"), errs.IO)
 	}
+	// 200 的正文由调用方读取并关闭。上传成功通常只回 204，这里就能关闭响应体
 	if resp.StatusCode == want && want == http.StatusOK {
 		return resp.Body, nil
 	}
@@ -100,6 +101,7 @@ func (r *Remote) Unlock(ctx context.Context, password string, initialize bool) (
 	if password == "" {
 		return nil, errs.ErrWrongPassword
 	}
+	// 登录令牌用于取得仓库参数，仓库口令只在本机用来计算密钥，两者不能互相替代
 	data, err := r.request(ctx, http.MethodGet, "/encryption", nil, http.StatusOK)
 	if errors.Is(err, fs.ErrNotExist) && initialize {
 		codec, raw, err := newMetadata(password)
@@ -108,6 +110,7 @@ func (r *Remote) Unlock(ctx context.Context, password string, initialize bool) (
 		}
 		_, err = r.request(ctx, http.MethodPut, "/encryption", bytes.NewReader(raw), http.StatusNoContent)
 		if errors.Is(err, fs.ErrExist) {
+			// 另一台设备先初始化了仓库，丢弃本次生成的参数，重新读取仓库里已有的那份
 			return r.Unlock(ctx, password, false)
 		}
 		if err != nil {
@@ -185,6 +188,7 @@ func (r *Remote) MissingBlocks(ctx context.Context, ids []BlockID) ([]BlockID, e
 	if err := r.json(ctx, "/blocks/missing", query, &reply); err != nil {
 		return nil, err
 	}
+	// 空数组表示一个块都不缺。字段缺失或为 null 时不能据此跳过上传
 	if reply.Missing == nil {
 		return nil, errs.ErrCorrupted
 	}
@@ -217,6 +221,7 @@ func (r *Remote) ListVersions(ctx context.Context) ([]VersionInfo, error) {
 		}
 		seen[info.ID] = true
 	}
+	// 保留策略从第一项开始数最新版本，不能依赖服务端返回的先后顺序
 	sortVersions(list)
 	return list, nil
 }

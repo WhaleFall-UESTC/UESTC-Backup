@@ -53,6 +53,7 @@ func onlyTask(t *testing.T, a *App, source string) tasks.Task {
 
 func TestAccountTaskIsolation(t *testing.T) {
 	a, pass := accountClient(t)
+	// 游客和两个账号使用同一个任务名，靠不同的源目录区分。只按名称查找就会取错任务
 	task := tasks.Task{Name: "same", Source: t.TempDir(), Algorithm: "none", Destination: filepath.Join(t.TempDir(), "test.dbkp")}
 	if r := a.AddTask(task); r.Code != 0 {
 		t.Fatal(r.Message)
@@ -93,6 +94,7 @@ func TestAccountTaskIsolation(t *testing.T) {
 		t.Fatal("invalid login succeeded")
 	}
 	onlyTask(t, a, task.Source)
+	// 换一个客户端实例并使用修改后的账号资料登录，验证任务和历史仍归原账号所有
 	fresh := &App{ctx: t.Context(), remoteOrigin: a.remoteOrigin, remoteCert: a.remoteCert}
 	onlyTask(t, fresh, task.Source)
 	signInAs(t, fresh, p.Phone, pass)

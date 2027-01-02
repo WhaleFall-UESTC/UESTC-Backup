@@ -35,6 +35,7 @@ type backupRun struct {
 }
 
 func (s *RemoteSession) startBackupByName(name, password string, run backupRun) (string, error) {
+	// 两个账号可以各有一个叫“照片”的任务。先选定发起者的任务列表，再在其中按名称查找
 	list, err := run.workspace.ListTasks()
 	if err != nil {
 		return "", err

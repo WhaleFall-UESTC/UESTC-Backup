@@ -38,6 +38,7 @@ func targetForSchedule(t tasks.Task) scheduledTarget {
 }
 
 // 登录代数区分同一账号的不同会话
+// 同一账号重新登录后，workspace 仍指向原任务目录，但 generation 已改变，旧的调度请求不再有效
 type scheduleSession struct {
 	workspace  Workspace
 	generation uint64

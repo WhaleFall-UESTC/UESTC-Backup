@@ -291,6 +291,7 @@ func (a *App) PreviewRetention(path string, policy repository.Retention) Reposit
 		return r
 	}
 	now := time.Now()
+	// 预览假设下一次备份成功，先给它占一个名额。比如只留两版，现有版本就只能保留最新的一版
 	versions := append([]repository.VersionInfo{{CreatedAt: now}}, r.Versions...)
 	expired, err := policy.Expired(versions, now)
 	return RepositoryReply{Reply: reply(err), Path: path, Versions: expired}

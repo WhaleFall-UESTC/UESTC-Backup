@@ -72,6 +72,7 @@ function taskInfoText(name: string): string {
 }
 
 function askDeleteVersion() {
+  // 记下弹窗中展示的版本，确认时按它的 ID 删除，避免列表刷新后误删另一版
   const version = versions.value.find(v => v.id === versionID.value)
   if (!remotePath.value || !version || !canOpenSource()) return
   openModal(DeleteVersionDialog, {

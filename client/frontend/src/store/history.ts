@@ -9,7 +9,7 @@ export const historyError = ref('')
 
 let latestRequest = 0
 
-// 读取和首页状态校准共用一次请求，后发的响应不会盖掉先发的旧结果
+// 切换账号后会重新请求历史。只采用最后一次请求的结果，旧请求即使更晚返回也不能覆盖当前列表
 export async function loadHistory(): Promise<RunRecord[]> {
   const request = ++latestRequest
   historyLoading.value = true

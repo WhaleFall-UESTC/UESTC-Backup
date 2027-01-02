@@ -35,11 +35,13 @@ func (p Retention) Expired(versions []VersionInfo, now time.Time) ([]VersionInfo
 	}
 	switch p.Mode {
 	case "count":
+		// 例如共有五版、保留两版，就跳过最新的两版。总共只有一版时返回空列表
 		return versions[min(p.Value, len(versions)):], nil
 	case "days":
 		// 按 UTC 回退整天，避免夏令时和 time.Duration 的范围影响边界
 		cutoff := now.UTC().AddDate(0, 0, -p.Value)
 		for i, v := range versions {
+			// 恰好到达截止时间的版本仍保留。即使全部超过期限，也跳过排在首位的最新版
 			if i > 0 && v.CreatedAt.Before(cutoff) {
 				return versions[i:], nil
 			}

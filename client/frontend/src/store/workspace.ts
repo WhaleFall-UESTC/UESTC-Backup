@@ -27,9 +27,11 @@ function switchWorkspace() {
 }
 
 export async function initWorkspace() {
+  // 仓库地址一变就同步清空旧页面，避免切换账号后短暂显示上一个用户的任务
   watch(activeTarget, switchWorkspace, { flush: 'sync' })
   initJobs()
   EventsOn('account:expired', (owner: string) => {
+    // 事件可能在切换账号后才送到，旧账号的过期通知不能清掉新登录
     if (owner !== activeTarget.value) return
     clearAccount()
     notify('warn', '登录已过期，请重新登录')
@@ -37,6 +39,7 @@ export async function initWorkspace() {
   try {
     await restoreAccount()
   } finally {
+    // 启动时若一直处于游客状态，地址从未改变，监听器不会触发，需要主动加载游客任务
     if (!activeTarget.value) switchWorkspace()
   }
 }

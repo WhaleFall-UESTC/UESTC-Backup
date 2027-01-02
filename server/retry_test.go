@@ -15,6 +15,7 @@ func TestRepositoryConcurrentRetry(t *testing.T) {
 	path := "/blocks/" + id
 	info := fmt.Sprintf(`{"id":%q,"created_at":"2026-12-25T00:00:00Z"}`, id[:32])
 	v := []byte(fmt.Sprintf(`{"info":%s,"block_ids":[%q],"manifest":"AAE="}`, info, id))
+	// 每个请求用不同的字节填满同一块。最后可以读到其中任何一份，但不能把两份内容拼在一起
 	t.Run("writers", func(t *testing.T) {
 		for i := range 8 {
 			t.Run(fmt.Sprint(i), func(t *testing.T) {

@@ -34,6 +34,7 @@ func newRouter(s *Store) *gin.Engine {
 		}
 		c.String(http.StatusOK, "OK")
 	})
+	// 旧版 register 允许只注册用户名和密码，新版 signup 还要求邮箱或手机号
 	router.POST("/auth/register", gin.WrapF(s.registerUser))
 	router.POST("/auth/signup", gin.WrapF(s.registerUser))
 	readRoute(router, "/auth/profile", gin.WrapF(s.accountProfile))
@@ -42,6 +43,7 @@ func newRouter(s *Store) *gin.Engine {
 	router.POST("/auth/logout", gin.WrapF(s.logout))
 	readRoute(router, "/repos", gin.WrapF(s.listRepos))
 
+	// 仓库请求先经过 ownedRepo 核对账号，再由 inRepo 打开数据目录并调用具体操作
 	repo := router.Group("/repos/:repo", func(c *gin.Context) { s.ownedRepo(c, c.Param("repo")) })
 	readRoute(repo, "/encryption", s.inRepo(repository.getEncryption))
 	repo.PUT("/encryption", s.inRepo(repository.putEncryption))
@@ -81,6 +83,7 @@ func main() {
 	cert := flag.String("cert", "certs/server.crt", "服务端证书链")
 	key := flag.String("key", "certs/server.key", "服务端证书私钥")
 	flag.Parse()
+	// 先完成旧数据迁移和启动时的回收，再监听端口，避免清理文件时有客户端正在上传
 	store, err := openStore(*data, os.Getenv("DATABASE_URL"))
 	if err != nil {
 		log.Fatal(err)

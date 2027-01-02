@@ -14,6 +14,7 @@ import (
 func TestMigrationRetry(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "accounts", strings.Repeat("a", 64)+".json")
+	// 损坏的旧账号文件应使第一次迁移失败，修复后仍能从头导入
 	writeLegacy(t, path, []byte("{"))
 	dsn := testDatabaseURL(t)
 	if s, err := openStore(dir, dsn); err == nil {
@@ -28,6 +29,7 @@ func TestMigrationRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
+	// 迁移成功后再放回坏文件，重启必须直接读数据库，不能重复导入
 	writeLegacy(t, path, []byte("{"))
 	s = testStore(t, dir)
 	if _, err := s.authenticate(t.Context(), "alice", "pass"); err != nil {

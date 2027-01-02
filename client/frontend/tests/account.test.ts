@@ -46,6 +46,7 @@ test('切换账号清空任务、历史和通知，忽略旧响应和作业事�
     server: { middlewareMode: true, ws: false },
     appType: 'custom', optimizeDeps: { noDiscovery: true, include: [] },
   })
+  // 先挂起 Alice 的三个请求，等 Bob 登录后才返回数据，模拟旧响应比新响应更晚到达
   const pending = Promise.withResolvers<unknown>()
   const history = Promise.withResolvers<unknown>()
   const jobs = Promise.withResolvers<unknown>()

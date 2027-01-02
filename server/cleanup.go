@@ -40,6 +40,8 @@ func (s *Store) cleanupRepo(root *os.Root, id string) error {
 	if err := checkDir(root, blocks); err != nil {
 		return err
 	}
+	// 已删版本用了 A、B，保留版本用了 B、C，两个集合相减后只能删 A
+	// 从已删版本的引用出发，也就不会误删从未提交过的上传块
 	rows, err := s.db.Query(`SELECT unnest(block_ids) FROM versions WHERE repo_id=$1 AND deleted
 		EXCEPT SELECT unnest(block_ids) FROM versions WHERE repo_id=$1 AND NOT deleted`, id)
 	if err != nil {

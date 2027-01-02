@@ -135,6 +135,7 @@ let accountAction = 0
 
 export async function restoreAccount() {
   const action = accountAction
+  // 启动时恢复登录可能很慢。如果等待期间用户主动登录或退出，就丢弃这次恢复结果
   const r = await app.GetAccount()
   if (action !== accountAction || r.code === ErrCode.RemoteLoginRequired) return
   if (r.code !== 0) throw new ApiError(r.code, r.message)
@@ -162,6 +163,7 @@ export async function mergeGuestTasks(target: string) {
 }
 
 export async function updateProfile(profile: Profile) {
+  // 先记住发起保存的账号对象。等待期间若切换账号，返回的资料不能覆盖新用户
   const session = account.value
   const r = await app.UpdateProfile(profile)
   if (r.code !== 0) throw new ApiError(r.code, r.message)
@@ -181,6 +183,7 @@ export async function logoutRemote() {
   const action = ++accountAction
   const r = await app.LogoutRemote()
   if (action !== accountAction) return
+  // 本机已退出，即使服务器暂时收不到注销请求，界面也要回到游客状态
   clearAccount()
   if (r.code !== 0 && r.code !== ErrCode.RemoteLoginRequired) throw new ApiError(r.code, r.message)
 }

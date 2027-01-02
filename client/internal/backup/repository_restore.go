@@ -46,6 +46,7 @@ func RestoreRepository(ctx context.Context, store repository.EncryptedStore, id 
 	}
 	defer func() { _ = root.Close() }()
 
+	// 即使只选一个文件，也先校验整个版本。筛选只决定哪些文件会写入目标目录
 	source, err := openRepositorySource(ctx, store, id, opts.Password)
 	if err != nil {
 		return UnpackResult{}, err
@@ -88,6 +89,7 @@ func repositoryRestoreTarget(store repository.Store, dst string) (string, string
 	}
 	local, ok := store.(*repository.Local)
 	if !ok {
+		// 远端仓库没有要保护的本地仓库目录，目标目录仍按本机路径处理
 		return target, "", nil
 	}
 	repo, err := filepath.EvalSymlinks(local.Path())

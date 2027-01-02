@@ -45,6 +45,7 @@ type repositorySource struct {
 }
 
 func openRepositorySource(ctx context.Context, store repository.EncryptedStore, id repository.VersionID, password string) (*repositorySource, error) {
+	// 浏览、校验和还原都从选定版本的清单开始。只读操作禁止初始化仓库，避免给已有数据换上新参数
 	codec, err := store.Unlock(ctx, password, false)
 	if err != nil {
 		return nil, err
@@ -60,6 +61,7 @@ func openRepositorySource(ctx context.Context, store repository.EncryptedStore, 
 	if err != nil {
 		return nil, err
 	}
+	// records 用来展示目录，blocks 按文件路径保存拼接顺序，浏览时还不用下载文件内容
 	source := &repositorySource{
 		ctx: ctx, store: store, codec: codec,
 		records: make([]Record, 0, len(manifest.Records)),
@@ -77,6 +79,7 @@ func openRepositorySource(ctx context.Context, store repository.EncryptedStore, 
 
 func repositoryReadError(err error, path string) error {
 	var typed *errs.Error
+	// 断网或会话过期时让用户重试或登录，避免把暂时读不到的数据报告为损坏
 	if errors.As(err, &typed) && (typed.Code == errs.RemoteLoginRequired || typed.Code == errs.IO) {
 		return err
 	}
@@ -134,6 +137,7 @@ func (r *repositorySource) content(rec Record, out io.Writer) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		// 按清单中的顺序读取，包括重复的块。A、B、A 要写三段，最后再核对整个文件的长度和 CRC64
 		raw, err := readRepositoryBlock(ctx, r.store, r.codec, id)
 		if err != nil {
 			if ctx.Err() != nil {

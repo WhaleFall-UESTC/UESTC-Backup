@@ -17,15 +17,18 @@ func ArchivePath(source, dir, file string) (string, error) {
 		if source == "" {
 			return "", errs.Newf(errs.InvalidArgument, "请先选择源目录或填写文件名")
 		}
+		// 先去掉目录末尾的分隔符，例如源目录 /home/me/photos/ 默认生成 photos.dbkp
 		base := filepath.Base(filepath.Clean(source))
 		if base == string(filepath.Separator) {
 			base = "backup"
 		}
 		file = base + ".dbkp"
 	}
+	// 文件名只能有一段。即使在把反斜杠当作普通字符的系统上，也要拒绝混入 Windows 路径
 	if file == "." || !filepath.IsLocal(file) || strings.ContainsAny(file, "/\\\x00") {
 		return "", errs.Newf(errs.InvalidArgument, "文件名不能包含路径，请把目录填在文件夹一栏")
 	}
+	// 由运行客户端的系统选择路径分隔符，预览和实际保存都使用这个结果
 	path := filepath.Join(dir, file)
 	if source != "" {
 		if err := backup.CheckDestination(path, source); err != nil {

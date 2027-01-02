@@ -52,6 +52,7 @@ func TestRemoteBackupFaults(t *testing.T) {
 				return r.Targets[0]
 			}
 			dst := signIn()
+			// 故意只保留一版。若失败的备份误触发清理，唯一能还原的旧版就有丢失风险
 			task := tasks.Task{
 				Name: "remote", Source: src, Destination: dst, TargetKind: tasks.TargetRemote, Algorithm: "none",
 				Retention: repository.Retention{Mode: "count", Value: 1},
@@ -68,6 +69,7 @@ func TestRemoteBackupFaults(t *testing.T) {
 			writeFixture(t, sample, next)
 
 			probe.lists.Store(0)
+			// 模拟服务器在提交清单时拒绝请求。即使所有块都已传完，客户端也不能把这次备份算作成功
 			probe.commitFailure.Store(tc.status)
 			key := pass
 			switch tc.name {
@@ -88,6 +90,7 @@ func TestRemoteBackupFaults(t *testing.T) {
 			if tc.status == http.StatusUnauthorized {
 				signIn()
 			}
+			// 先用原版本还原并比对内容，再重试备份，避免重试上传的块掩盖之前的损坏
 			checkRemoteSurvivor(t, app, dst, pass, old, first)
 			s := runRemoteJob(t, app.StartBackup(task.Name, pass))
 			if s.State != manager.StateDone || s.Result.Code != 0 || s.Result.ExpiredVersions != 1 || probe.deletes.Load() != 1 {
