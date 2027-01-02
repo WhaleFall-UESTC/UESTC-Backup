@@ -14,6 +14,7 @@ const error = ref('')
 let request = 0
 
 watch([() => props.path, policy], () => {
+  // 用户可能在等待预览时换了仓库或保留天数。让旧请求失效，以免展示错误的待删版本
   request++
   versions.value = null
   busy.value = false

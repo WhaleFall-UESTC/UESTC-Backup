@@ -78,6 +78,7 @@ func (s *RemoteSession) Login(ctx context.Context, address, username, password, 
 	if login.Profile.Username == "" {
 		login.Profile = Profile{Username: username, Avatar: "😅"}
 	}
+	// 登录后还要向服务端取得私有仓库地址，才能确定本机该读哪一份任务
 	targets, err := s.list(ctx)
 	if err != nil {
 		s.clear()
@@ -178,6 +179,7 @@ func (s *RemoteSession) openRemote(w Workspace, target string) (*repository.Remo
 	store.OnUnauthorized = func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// 请求发出后用户可能已经换了账号，旧令牌收到的 401 不能让新账号退出登录
 		if s.token == token {
 			_ = s.expire()
 		}
@@ -218,6 +220,7 @@ func (s *RemoteSession) request(ctx context.Context, method, path string, body i
 func (s *RemoteSession) readResponse(resp *http.Response, result any) error {
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
+		// 同一个 401 在登录时表示凭据错误，带令牌访问时表示会话失效
 		if s.token == "" {
 			return errors.New("账号或密码错误")
 		}

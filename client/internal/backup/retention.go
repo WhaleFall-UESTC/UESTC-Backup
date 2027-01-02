@@ -27,6 +27,7 @@ func ApplyRetention(ctx context.Context, store repository.EncryptedStore, policy
 	case *repository.Local:
 		return expireLocal(ctx, repo, list[0].ID, expired, password)
 	case *repository.Remote:
+		// 远端逐版删除，若第三次请求失败，只报告前两次已确认成功的删除
 		for i, v := range expired {
 			if err := repo.DeleteVersion(ctx, v.ID); err != nil {
 				return i, err
@@ -62,7 +63,7 @@ func expireLocal(ctx context.Context, local *repository.Local, latest repository
 	if err != nil {
 		return 0, err
 	}
-	// 全部过期清单都下架后才能回收它们共用的块
+	// 两个过期版本可能共用一块。前几次只删清单，等最后一份也删除后才能一起回收这些块
 	for i, v := range expired[:len(expired)-1] {
 		if _, err := local.RemoveVersion(ctx, v.ID, nil); err != nil {
 			return i, err

@@ -34,6 +34,7 @@ func DeleteRepositoryVersion(ctx context.Context, store repository.EncryptedStor
 	if err != nil {
 		return RepositoryDeleteResult{}, err
 	}
+	// 手动删除前先用仓库口令解开所选版本的清单，口令错误或清单损坏时到此为止
 	codec, err := store.Unlock(ctx, password, false)
 	if err != nil {
 		return RepositoryDeleteResult{}, err
@@ -44,6 +45,7 @@ func DeleteRepositoryVersion(ctx context.Context, store repository.EncryptedStor
 
 	switch repo := store.(type) {
 	case *repository.Remote:
+		// 只请求删除版本，具体能释放哪些块由服务端比对其他版本后决定
 		if err := repo.DeleteVersion(ctx, id); err != nil {
 			return RepositoryDeleteResult{}, err
 		}
@@ -81,6 +83,7 @@ func unreferencedBlocks(ctx context.Context, local *repository.Local, codec *rep
 		return nil, err
 	}
 	candidates := make(map[repository.BlockID]bool)
+	// 先把待删版本用过的块列为候选，再逐一划掉保留版本仍在用的块
 	for _, blocks := range targets {
 		for _, id := range blocks {
 			candidates[id] = true

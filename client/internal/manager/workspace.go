@@ -30,6 +30,7 @@ func (s *RemoteSession) Workspace() Workspace {
 func (s *RemoteSession) TaskWorkspace(ctx context.Context, task tasks.Task) (Workspace, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// 远端任务需先核对仓库归属。本地任务也按当前账号分开保存，只有未登录时才写入游客目录
 	if task.TargetKind == tasks.TargetRemote {
 		targets, err := s.list(ctx)
 		if err != nil {
@@ -49,6 +50,7 @@ func (w Workspace) path(name string) (string, error) {
 	}
 	key := "guest"
 	if w.target != "" {
+		// 仓库地址含有斜杠，取摘要可得到固定的目录名。账号改名后仍能找到原来的任务和历史
 		key = fmt.Sprintf("%x", sha256.Sum256([]byte(w.target)))
 	}
 	return filepath.Join(dir, "profiles", key, name), nil
@@ -62,6 +64,7 @@ func (w Workspace) importLegacy(targets []string) error {
 	if err != nil {
 		return err
 	}
+	// 即使新文件里的任务已经删光，也不能再从旧文件导入，否则已删任务会重新出现
 	if _, err = os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
@@ -75,6 +78,7 @@ func (w Workspace) importLegacy(targets []string) error {
 	}
 	var owned []tasks.Task
 	for _, task := range old {
+		// 旧的本地任务没有可核实的账号标识，自动迁移只能认领目标仓库匹配的远端任务
 		if task.TargetKind == tasks.TargetRemote && slices.Contains(targets, task.Destination) {
 			owned = append(owned, task)
 		}

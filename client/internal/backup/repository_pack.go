@@ -71,6 +71,7 @@ func PackRepository(ctx context.Context, store repository.EncryptedStore, src st
 	if err != nil {
 		return excluded, skips, err
 	}
+	// 每次备份都生成一份完整的文件清单，只有仓库缺少的数据块才需要上传
 	pack := repositoryPacker{store: store, codec: codec, algorithm: opts.Algorithm, seen: make(map[repository.BlockID]struct{})}
 	skips, err = pack.snapshot(ctx, root, entries, skips, opts.Progress)
 	return excluded, skips, err
@@ -234,14 +235,17 @@ func (p *repositoryPacker) readChunks(ctx context.Context, f *os.File, r *reposi
 }
 
 func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw []byte) error {
+	// 先查本次备份处理过的块。文件按 A、B、A 排列时，第二次遇到 A 省去查缺，调用方仍会记下它的位置
 	if _, ok := p.seen[id]; ok {
 		return nil
 	}
+	// 第一次遇到的块也可能已在旧版中。先用原始内容算出的 ID 问仓库缺不缺这一块
 	missing, err := p.store.MissingBlocks(ctx, []repository.BlockID{id})
 	if err != nil {
 		return err
 	}
 	if len(missing) > 0 {
+		// 这次只问了一个 ID，服务端不能要求客户端补传其他块
 		if len(missing) != 1 || missing[0] != id {
 			return errs.ErrCorrupted
 		}
@@ -253,6 +257,7 @@ func (p *repositoryPacker) block(ctx context.Context, id repository.BlockID, raw
 		if err != nil {
 			return err
 		}
+		// 只有缺少的块才会编码、加密并上传。上传失败就中止，不能发布引用不全的版本
 		if err := p.store.PutBlock(ctx, id, bytes.NewReader(sealed)); err != nil {
 			return err
 		}
@@ -265,6 +270,7 @@ func (p *repositoryPacker) commit(ctx context.Context, manifest repositoryManife
 	var id [16]byte
 	rand.Read(id[:])
 	v := repository.Version{Info: repository.VersionInfo{ID: repository.VersionID(hex.EncodeToString(id[:])), CreatedAt: time.Now().UTC()}}
+	// 只统计最终写进清单的文件。中途读失败被跳过的文件可能也上传过块，不能直接拿 seen 当引用表
 	referenced := make(map[repository.BlockID]struct{})
 	for _, record := range manifest.Records {
 		for _, id := range record.Blocks {

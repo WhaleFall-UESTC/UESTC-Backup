@@ -85,6 +85,7 @@ func (s *RemoteSession) Logout(ctx context.Context) error {
 
 func (s *RemoteSession) expire() error {
 	err := s.forget()
+	// 清空会话会丢掉仓库地址，先记下它，界面才能判断过期通知属于哪个账号
 	owner := s.workspace.target
 	s.clear()
 	if s.OnExpired != nil && owner != "" {

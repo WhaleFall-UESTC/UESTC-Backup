@@ -72,7 +72,7 @@ func (s *Store) connect(u *url.URL) error {
 	case !versionID.MatchString(id):
 		return errors.New("invalid .postgres-id")
 	}
-	// 每个数据卷使用独立的 schema。已绑定的卷连接到空数据库时必须停止启动。
+	// 数据目录里的 .postgres-id 决定使用哪组表。只有首次绑定才建表，连错空库时让启动失败
 	schema := "backup_" + id
 	params := u.Query()
 	params.Set("search_path", schema)
@@ -86,6 +86,7 @@ func (s *Store) connect(u *url.URL) error {
 		if err := s.initialize(root, schema); err != nil {
 			return err
 		}
+		// 先提交建表和导入事务，再把 ID 写到磁盘，避免下次启动跳过未完成的导入
 		if err := publish(context.Background(), root, storeMarker, strings.NewReader(id)); err != nil {
 			return err
 		}
@@ -93,9 +94,11 @@ func (s *Store) connect(u *url.URL) error {
 	if _, err := s.db.Exec(upgradeProfiles); err != nil {
 		return err
 	}
+	// 服务重启后旧令牌全部失效，客户端即使记住了令牌也需要重新登录
 	if _, err := s.db.Exec("DELETE FROM sessions"); err != nil {
 		return err
 	}
+	// 只有能独占数据目录的实例才能删块，避免删掉其他实例正在使用的文件
 	if s.lock != nil {
 		s.collectDeleted(root)
 	}

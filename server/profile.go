@@ -54,6 +54,7 @@ func validAvatar(value string) bool {
 	if err != nil || len(raw) > 64<<10 {
 		return false
 	}
+	// 小文件也可能解码成很大的图片，先读尺寸再分配完整图像所需的内存
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
 	if err != nil || cfg.Width > 256 || cfg.Height > 256 {
 		return false
@@ -66,6 +67,7 @@ func (p *profile) normalize() bool {
 	p.Username = strings.TrimSpace(p.Username)
 	p.Email = strings.ToLower(strings.TrimSpace(p.Email))
 	p.Phone = strings.TrimSpace(p.Phone)
+	// 三种登录方式共用一个输入框，用户名不能占用邮箱或手机号的格式
 	if p.Username == "" || utf8.RuneCountInString(p.Username) > 32 || strings.ContainsAny(p.Username, "@\r\n\x00") || phonePattern.MatchString(p.Username) {
 		return false
 	}
@@ -99,6 +101,7 @@ func saveProfile(ctx context.Context, tx *sql.Tx, repo string, p profile) error 
 	if err != nil {
 		return accountError(err)
 	}
+	// 按新资料重建登录入口。比如换绑邮箱后，旧邮箱就不能再用来登录
 	if _, err := tx.ExecContext(ctx, "DELETE FROM account_logins WHERE repo_id=$1", repo); err != nil {
 		return err
 	}

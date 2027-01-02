@@ -74,6 +74,7 @@ func decodeRepositoryBlock(encoded []byte) ([]byte, error) {
 }
 
 func readRepositoryBlock(ctx context.Context, store repository.Store, codec *repository.Codec, id repository.BlockID) ([]byte, error) {
+	// 本地文件和远端下载都从这里读密文，先解密再解码，最后按原始内容重算块 ID
 	in, err := store.OpenBlock(ctx, id)
 	if err != nil {
 		return nil, err

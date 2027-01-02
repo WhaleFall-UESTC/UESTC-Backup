@@ -45,6 +45,7 @@ async function chooseImage(event: Event) {
   error.value = ''
   try {
     const image = await createImageBitmap(file)
+    // 居中裁成正方形，再缩放为 192 像素的头像。JPEG 不支持透明区域，先铺白底
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 192
     const side = Math.min(image.width, image.height)
@@ -68,6 +69,7 @@ async function submit() {
     error.value = !name ? '请输入账号' : '请输入账号密码'
     return
   }
+  // 登录时可以直接填邮箱或手机号，只有注册和修改资料时才要求用户名与联系方式分开
   if (editing.value || signup.value) {
     if (!email.value && !phone.value) {
       error.value = '请至少填写邮箱或手机号之一'
@@ -94,6 +96,7 @@ async function submit() {
     if (saving) {
       await api.updateProfile({ username: name, email: email.value, phone: phone.value, avatar: avatar.value })
     } else {
+      // 注册只创建账号，令牌由下一步登录取得。若登录失败，保留已注册的结果供用户直接重试
       if (signup.value) {
         await api.registerRemote(name, email.value, phone.value, password.value)
         signup.value = false

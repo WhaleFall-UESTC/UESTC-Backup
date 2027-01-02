@@ -61,6 +61,7 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 账号栏允许填用户名、邮箱或手机号，客户端统一通过 Username 传入
 	repo, err := s.authenticate(r.Context(), c.Username, c.Password)
 	if errors.Is(err, errCredentials) {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
@@ -80,6 +81,7 @@ func (s *Store) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "account unavailable", http.StatusInternalServerError)
 		return
 	}
+	// 客户端拿到原始令牌，访问仓库时把它放在 Authorization 请求头里。数据库只保存令牌摘要
 	token := rand.Text()
 	digest := sha256.Sum256([]byte(token))
 	_, err = s.db.ExecContext(r.Context(), `WITH expired AS (DELETE FROM sessions WHERE expires_at<=now())
@@ -139,7 +141,7 @@ func (s *Store) listRepos(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode([]map[string]string{{"id": repo}})
 }
 
-// 先校验仓库归属，再分派具体操作
+// 请求路径指定想访问的仓库，令牌决定实际有权访问的仓库
 func (s *Store) ownedRepo(c *gin.Context, id string) {
 	w, r := c.Writer, c.Request
 	owner := s.sessionRepo(w, r, false)
@@ -148,9 +150,11 @@ func (s *Store) ownedRepo(c *gin.Context, id string) {
 	case !repoID.MatchString(id):
 		http.Error(w, "invalid repository ID", http.StatusBadRequest)
 	case id != owner:
+		// 和仓库不存在时一样返回 404，避免透露别人的仓库是否存在
 		http.NotFound(w, r)
 	default:
 		return
 	}
+	// 写错误响应后还要中止 Gin 的处理链，否则后面的仓库操作仍会执行
 	c.Abort()
 }

@@ -20,6 +20,7 @@ fi
 docker build -t bkserver:test .
 work=$(mktemp -d)
 mkdir -m 700 "$work/data" "$work/certs"
+# Windows 测试程序按 IP 访问 HTTPS，临时证书的备用名称必须包含同一个 IP
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
     -subj '/CN=uestc-backup' -addext "subjectAltName=IP:$host" \
     -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
@@ -54,6 +55,7 @@ recreated=false
 ./check-https.exe -test.run '^TestContainerHTTPS$' -test.v -test.timeout 3m -target "$url" -ca check-https.crt <&3 |
 while IFS= read -r line; do
     printf '%s\n' "$line"
+    # 只重建备份服务，保留数据库和块目录，检查重启后备份仍在、旧登录令牌已失效
     if [[ $line == RECREATE:* ]]; then
         docker rm -f "$cid"
         start_server

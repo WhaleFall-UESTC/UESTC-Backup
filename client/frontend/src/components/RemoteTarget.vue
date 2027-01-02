@@ -13,6 +13,7 @@ const selected = computed({
   set: (index: number) => { target.value = account.value?.targets[index] ?? '' },
 })
 
+// 指定了原仓库就必须匹配，不能改用另一账号的仓库。没有指定时才自动选中唯一的目标
 watch([() => account.value?.targets, () => props.fixed], ([targets, fixed]) => {
   if (!targets) target.value = ''
   else if (fixed) target.value = targets.includes(fixed) ? fixed : ''

@@ -12,7 +12,8 @@ func (repo repository) deleteVersion(w http.ResponseWriter, r *http.Request) err
 	if !versionID.MatchString(id) || r.ContentLength != 0 {
 		return errInvalid
 	}
-	// 删除标记永久保留，引用在下次独占启动时核对。
+	// 先让版本从还原列表消失，保留 ID 防止迟到的重试把它重新建回来
+	// 其他版本可能还在用同一块，留着 block_ids 供下次独占启动时核对
 	result, err := repo.db.ExecContext(r.Context(), `UPDATE versions SET deleted=true,manifest=NULL WHERE repo_id=$1 AND id=$2`, repo.id, id)
 	if err != nil {
 		return err

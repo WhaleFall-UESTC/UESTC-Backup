@@ -15,6 +15,7 @@ func (a *App) RegisterRemote(username, email, phone, password string) Reply {
 }
 
 func (a *App) LoginRemote(username, password string) RemoteReply {
+	// 整个客户端共用 a.remote。服务地址由应用提供，用户只需在登录框输入账号和密码
 	targets, p, err := a.remote.Login(a.ctx, a.remoteOrigin, username, password, a.remoteCert)
 	return RemoteReply{Reply: reply(err), Targets: targets, Profile: p}
 }
@@ -45,6 +46,7 @@ func (a *App) OpenRemoteRepository(target string) RepositoryReply {
 	if err != nil {
 		return RepositoryReply{Reply: reply(err)}
 	}
+	// 列版本只需登录授权。等用户选中一版、要查看里面的文件时，才需要仓库口令
 	versions, err := store.ListVersions(a.ctx)
 	return RepositoryReply{Reply: reply(err), Path: target, Versions: versions}
 }

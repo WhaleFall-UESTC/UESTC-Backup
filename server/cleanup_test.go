@@ -41,6 +41,7 @@ func TestRepositoryDelayedCleanup(t *testing.T) {
 	if _, err := writer.Write([]byte("partial")); err != nil {
 		t.Fatal(err)
 	}
+	// 新备份已确认 reused 存在，却还没提交引用它的清单。此时删除第一版不能立即删块
 	s.request(t, "DELETE", "/versions/"+first, nil, 204)
 	if other, err := lockStorage(dir); err == nil {
 		if other != nil {
@@ -56,6 +57,7 @@ func TestRepositoryDelayedCleanup(t *testing.T) {
 	if code := <-done; code != 204 {
 		t.Fatalf("PUT = %d, want 204", code)
 	}
+	// 提交新版本后再重启，只有 old 没有被任何保留版本使用
 	putVersion(t, s, strings.Repeat("c", 32), reused, inFlight)
 	s.server.Close()
 	s.store.Close()

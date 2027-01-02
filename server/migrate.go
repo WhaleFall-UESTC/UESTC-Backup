@@ -74,12 +74,14 @@ func importRepo(tx *sql.Tx, root *os.Root, key string, a account) error {
 		VALUES ($1,$2,$3,$4,$5)`, key, a.Repo, a.Salt, a.Hash, data); err != nil {
 		return err
 	}
+	// 迁移只把旧版元数据写入数据库，体积较大的块文件仍沿用原目录
 	dir := filepath.Join(repo.dir, "versions")
 	entries, err := legacyFiles(root, dir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
+		// 上传中断留下的临时文件还没有成为可还原的版本
 		if strings.HasPrefix(entry.Name(), ".pending-") {
 			continue
 		}
@@ -115,6 +117,7 @@ func (repo repository) importVersion(tx *sql.Tx, path string) error {
 		if !blockID.MatchString(block) {
 			return errors.New("invalid block reference")
 		}
+		// 仍可还原的版本必须能打开每个块，已删除版本的块可能已被回收
 		if !deleted {
 			if err := repo.checkBlock(block); err != nil {
 				return err
